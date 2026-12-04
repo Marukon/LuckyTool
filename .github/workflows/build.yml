@@ -147,22 +147,33 @@ jobs:
         id: apk
         run: |
           set -euo pipefail
-          META=app/build/outputs/apk/release/output-metadata.json
-          APK=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)
+          APK_DIR=app/build/outputs/apk/release
+          META="${APK_DIR}/output-metadata.json"
+          # -print -quit 取第一个命中：find 自己收尾，不会被 head 提前关闭管道（pipefail 下那是 SIGPIPE 退出）
+          APK=$(find "${APK_DIR}" -maxdepth 1 -type f -name '*.apk' -print -quit)
           if [ -z "${APK}" ]; then
             echo "::error::没有生成 release APK"
+            ls -la "${APK_DIR}" || true
             exit 1
           fi
-          VERSION_NAME=$(python3 -c "import json;print(json.load(open('${META}'))['elements'][0]['versionName'])")
-          VERSION_CODE=$(python3 -c "import json;print(json.load(open('${META}'))['elements'][0]['versionCode'])")
+          echo "APK: ${APK}"
+          # 版本号以 AGP 生成的产物清单为准
+          VERSION_NAME=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "${META}")
+          VERSION_CODE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["elements"][0]["versionCode"])' "${META}")
+          echo "版本 ${VERSION_NAME}(${VERSION_CODE})"
           if [ "${VERSION_CODE}" != "${{ steps.version.outputs.target }}" ]; then
             echo "::error::构建号对不上：APK 是 ${VERSION_CODE}，期望 ${{ steps.version.outputs.target }}"
             exit 1
           fi
           # 签名验一遍并打出证书指纹，签名材料用错时这里能直接看出来
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          APKSIGNER=$(find "$SDK/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs "${APK}" | grep -E '^Signer #1 certificate (DN|SHA-256)'
+          APKSIGNER=$(find "${SDK}/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)
+          if [ -z "${APKSIGNER}" ]; then
+            echo "::error::${SDK}/build-tools 下找不到 apksigner"
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs "${APK}" > apksigner-certs.txt
+          grep -E '^Signer #1 certificate (DN|SHA-256)' apksigner-certs.txt || { cat apksigner-certs.txt; exit 1; }
           echo "path=${APK}" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "${APK}")" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c%s "${APK}")" >> "$GITHUB_OUTPUT"
@@ -193,6 +204,7 @@ jobs:
             exit 1
           fi
           # 机器人单文件上传上限 50 MB，超了别等接口报错
+          APK_SIZE=${APK_SIZE:-0}
           if [ "${APK_SIZE}" -gt 52428800 ]; then
             echo "::error::${APK_NAME} 有 $((APK_SIZE / 1048576)) MB，超过 Telegram 机器人 50 MB 上传上限"
             exit 1
