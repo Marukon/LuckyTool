@@ -322,6 +322,10 @@
     <string name="disable_music_fluid_cloud_display">Disable music fluid cloud display</string>
     <string name="set_custom_music_fluid_cloud_whitelist">Set up music fluid cloud whitelist</string>
     <string name="disable_media_music_fluid_cloud_blacklist">Disable music fluid cloud blacklist</string>
+    <string name="show_media_card_in_notification_panel">Show the media player in the notification panel</string>
+    <string name="show_media_card_in_notification_panel_summary">Shows the lock screen media player at the top of the pulled-down notification panel too</string>
+    <string name="block_dismissing_media_card_when_paused">Block swiping away the media player when paused</string>
+    <string name="block_dismissing_media_card_when_paused_summary">A paused player can normally be swiped away, which also hides it from the lock screen until playback starts again</string>
     <string name="force_enable_media_music_fluid_cloud_ripple">Force enable media music fluid cloud ripple</string>
     
     <!--StatusBarIcon-->
@@ -342,6 +346,8 @@
     
     <string name="StatusBarBluetoothIcon">Bluetooth Icon</string>
     <string name="hide_icon_when_bluetooth_not_connected">Hide icon when not connected to bluetooth</string>
+    <string name="hide_bluetooth_icon_ignore_wearables">Ignore smartwatches</string>
+    <string name="hide_bluetooth_icon_ignore_wearables_summary">Wearables such as smartwatches do not count as a connected device</string>
     
     <string name="StatusBarOtherIcon">Other Icon</string>
     <string name="remove_high_performance_mode_icon">Remove high performance mode icon</string>
@@ -872,6 +878,8 @@
     <string name="force_display_disabled_apps_manager">Force display of disabled apps manager</string>
     <string name="auto_unlock_restricted_settings">Auto unlock restricted settings</string>
     <string name="auto_jump_accessibility_settings">Auto jump to accessibility settings</string>
+    <string name="fix_developer_tile_long_press">Fix developer tile long-press</string>
+    <string name="fix_developer_tile_long_press_summary">Long-pressing a developer tile opens its page: Wireless debugging opens its page, and the other developer tiles open Developer options scrolled to the matching switch, instead of just bringing Settings to the front</string>
     <string name="auto_unlock_restricted_settings_summary">This restriction is automatically lifted when clicking on the gray option</string>
     <string name="enable_dedicated_ram_for_games">Enable dedicated RAM for games</string>
     
@@ -1670,4 +1678,6 @@
     <string name="metis_rule_heytap_http_summary">Redirect cards that point to com.heytap.browser with a valid http(s) link</string>
     <string name="metis_rule_browser_card">Other browser http(s) cards (experimental)</string>
     <string name="metis_rule_browser_card_summary">Redirect cards that point to another browser with a valid http(s) link. Experimental: cards that need their own app to handle the link may break</string>
+    <string name="back_during_app_launch_goes_to_app">Back gesture during app opening stays in the app</string>
+    <string name="back_during_app_launch_goes_to_app_summary">While an app is still opening, swiping back goes back a page in the app instead of returning to the home screen</string>
 </resources>
