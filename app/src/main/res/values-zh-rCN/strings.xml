@@ -23,6 +23,8 @@
     <string name="dark_theme_off">总是关闭</string>
     <string name="dark_theme_on">总是开启</string>
     <string name="dark_theme_on_amoled">深色（AMOLED 纯黑）</string>
+    <string name="dark_theme_deep_black">深色使用纯黑（AMOLED）</string>
+    <string name="dark_theme_deep_black_summary">深色模式下背景换成纯黑；「跟随系统」时同样生效，浅色模式下无影响</string>
     <string name="theme_palette">主题配色</string>
     <string name="theme_palette_summary">主题色、调色风格与色彩规格</string>
     <string name="theme_color_title">主题色</string>
@@ -153,25 +155,25 @@
     <string name="cancel">取消</string>
     <string name="menu_settings">设置菜单</string>
     <string name="restart_scope">重启作用域进程</string>
-    <string name="reload_hooker">重载进程Hooker</string>
-    <string name="re_optimize_dex">重新优化Dex</string>
+    <string name="reload_hooker">热重载 Hooker</string>
+    <string name="re_optimize_dex">重新优化 Dex</string>
     <string name="need_restart_scope">需要重启作用域</string>
     <string name="need_restart_system">需要重启系统</string>
-    <string name="restart_scope_message">确定要重启除系统框架以外的所有作用域进程？\n模块不生效时使用！\n请确保已勾选所有对应作用域！</string>
-    <string name="reload_hooker_message">确定要重载所有作用域Hooker？ 模块不生效时使用！</string>
-    <string name="re_optimize_dex_message">重新优化所有作用域Dex？</string>
+    <string name="restart_scope_message">确定要重启除系统框架以外的所有作用域进程？\n会强制停止这些应用，下次启动时重新注入模块。\n适用于修改作用域勾选或更新模块之后，请确认已勾选所有需要的作用域。</string>
+    <string name="reload_hooker_message">确定要热重载所有作用域的 Hooker？\n作用域进程会重新加载模块的 hook 代码，宿主应用不必重启。\n适用于更新模块后让新代码生效；只会重建 Hooker 实例，已经创建的界面和对象状态不会重置。\n需要框架支持热重载。</string>
+    <string name="re_optimize_dex_message">确定要重新优化所有作用域的 Dex？\n会清除作用域应用的 profile 数据并强制重新编译 Dex。\n适用于系统或模块更新后，部分应用（例如系统界面）仍使用旧的编译产物、模块不生效的情况。\n逐个应用重新编译，耗时较长。</string>
     <string name="re_optimize_dex_completed">优化完成，建议重启作用域或系统</string>
     <string name="re_optimize_dex_failed">优化失败</string>
     <string name="re_optimize_dex_optimizing">优化中</string>
     <string name="re_optimize_dex_faile_message">以下App优化失败\n%1$s\n是否重新优化？</string>
-    <string name="optimize_dex_after_system_update">系统更新后必须优化Dex</string>
-    <string name="optimize_only_this_page_scope">仅优化此页作用域Dex</string>
+    <string name="optimize_dex_after_system_update">系统更新后需要重新优化 Dex，否则部分应用可能不生效</string>
+    <string name="optimize_only_this_page_scope">仅优化此页作用域 Dex</string>
     <string name="restart_only_this_page_scope">仅重启此页作用域</string>
-    <string name="reload_only_this_page_hooker">仅重载此页Hooker</string>
+    <string name="reload_only_this_page_hooker">仅热重载此页 Hooker</string>
     <string name="reboot">重启系统</string>
     <string name="fast_reboot">快速重启</string>
     <string name="reboot_message">确定要重启系统？\n设备会立即重启，未保存的内容会丢失。</string>
-    <string name="fast_reboot_message">确定要快速重启？\n所有应用会被关闭，系统在不开机的情况下重新启动。</string>
+    <string name="fast_reboot_message">确定要快速重启？\n只结束 zygote 进程，由系统重新拉起 Android 框架，所有应用都会随之关闭。\n内核不重启，比重启系统快。</string>
     <string name="menu_versioninfo">版本信息</string>
     <string name="menu_more">更多</string>
     <string name="action_optimize_apps">优化应用</string>
@@ -196,6 +198,7 @@
     <string name="enable_full_brightness_refresh_rate_minimum_one">启用全亮度刷新率最低为1</string>
     <string name="enable_full_brightness_refresh_rate_minimum_one_summary">部分机型可能会与游戏助手冲突而导致闪屏</string>
     <string name="disable_long_press_home_key_start_speech_asssist">禁用长按HOME键启动语音助手</string>
+    <string name="disable_vpn_monitor_dialog">禁用VPN弱网监控弹窗</string>
     <!-- CorePatch -->
     <string name="ColorOSCorePatchTip">ColorOS官方安装器需要搭配核心破解使用</string>
     <string name="corepatch">核心破解</string>
@@ -290,6 +293,8 @@
     <string name="remove_notification_pin_number_limit">移除通知置顶数量限制</string>
     <string name="enable_keep_notification_when_app_stop">启用应用停止时保留通知</string>
     <string name="enable_global_notification_simple_banner_mode">启用全局通知简洁横幅模式</string>
+    <string name="notification_icon_pack_enabled">通知图标跟随图标包</string>
+    <string name="notification_icon_pack_enabled_summary">使用桌面当前图标包为该应用绘制的图标；切换图标包后需重启 System UI</string>
     <string name="remove_small_window_reply_whitelist">移除浮窗回复白名单</string>
     <string name="set_small_window_reply_blacklist">设置浮窗回复黑名单</string>
     <string name="set_small_window_reply_blacklist_message">填写需要添加到黑名单的包名</string>
@@ -297,6 +302,10 @@
     <string name="disable_music_fluid_cloud_display">禁用音乐流体云显示</string>
     <string name="set_custom_music_fluid_cloud_whitelist">设置音乐流体云白名单</string>
     <string name="disable_media_music_fluid_cloud_blacklist">禁用音乐流体云黑名单</string>
+    <string name="show_media_card_in_notification_panel">通知面板显示媒体播放器</string>
+    <string name="show_media_card_in_notification_panel_summary">下拉通知面板时也在顶部显示锁屏上的媒体播放器</string>
+    <string name="block_dismissing_media_card_when_paused">暂停时也不能划掉媒体播放器</string>
+    <string name="block_dismissing_media_card_when_paused_summary">默认暂停后可以划掉，划掉后锁屏上的播放器也会隐藏，直到再次播放</string>
     <string name="force_enable_media_music_fluid_cloud_ripple">强制启用媒体音乐流体云波纹</string>
     <!--StatusBarIcon-->
     <string name="StatusBarIcon">状态栏图标</string>
@@ -314,6 +323,8 @@
     <string name="hide_nosim_noservice">隐藏 SIM 卡无服务图标</string>
     <string name="StatusBarBluetoothIcon">蓝牙图标</string>
     <string name="hide_icon_when_bluetooth_not_connected">未连接蓝牙时隐藏图标</string>
+    <string name="hide_bluetooth_icon_ignore_wearables">忽略智能手表</string>
+    <string name="hide_bluetooth_icon_ignore_wearables_summary">智能手表等穿戴设备不计为已连接设备</string>
     <string name="StatusBarOtherIcon">其他图标</string>
     <string name="remove_high_performance_mode_icon">移除高性能模式图标</string>
     <string name="remove_statusbar_securepayment_icon">移除支付保护图标</string>
@@ -511,6 +522,8 @@
     <string name="remove_72hour_password_verification_summary">移除开机后 72 小时内不使用密码解锁的安全限制，系统重启生效</string>
     <string name="keep_seen_lock_screen_notifications">锁屏保留已查看的通知</string>
     <string name="keep_seen_lock_screen_notifications_summary">解锁后再次锁屏时，锁屏仍显示之前的通知。系统默认只显示上次锁屏后收到的通知</string>
+    <string name="lock_screen_third_party_widgets">锁屏第三方小组件</string>
+    <string name="lock_screen_third_party_widgets_summary">在原生锁屏小组件选择器和网格中支持添加第三方 1×1 与 2×1 桌面小组件。需在 LSPosed 中勾选壁纸作用域</string>
     <!--AlarmClock-->
     <string name="alarmclock_widget_redone_mode">时钟组件“红 1”模式</string>
     <string name="remove_alarmclock_widget_redone">移除桌面时钟组件“红 1”</string>
@@ -674,6 +687,8 @@
     <string name="remove_usb_connect_dialog">移除 USB 连接对话框</string>
     <string name="remove_usb_connect_dialog_summary">连接 USB 后默认选择文件传输模式</string>
     <string name="remove_access_device_log_dialog">移除访问设备日志对话框</string>
+    <string name="remove_anti_root_dialog">移除安全警告弹窗</string>
+    <string name="remove_anti_root_dialog_summary">移除系统拦截破坏行为后弹出的“安全警告”对话框</string>
     <string name="run_floating_window_tasks_in_foreground">浮窗贴边任务前台运行</string>
     <string name="custom_volume_dialog_background_transparency">自定义音量对话框背景透明度</string>
     <string name="reduce_power_menu_display_delay">减少电源菜单显示延迟</string>
@@ -778,6 +793,8 @@
     <string name="force_display_disabled_apps_manager">强制显示已停用应用管理器</string>
     <string name="auto_unlock_restricted_settings">自动解锁受限制的设置</string>
     <string name="auto_jump_accessibility_settings">自动跳转无障碍设置</string>
+    <string name="fix_developer_tile_long_press">修复开发者快捷开关长按跳转</string>
+    <string name="fix_developer_tile_long_press_summary">长按开发者快捷开关打开对应页面：无线调试打开无线调试页面，其余开关打开开发者选项并定位到对应条目，而不是只把设置带到前台</string>
     <string name="auto_unlock_restricted_settings_summary">点击灰色选项时自动解锁此限制</string>
     <string name="enable_dedicated_ram_for_games">启用游戏专属内存</string>
     <string name="settings_sound">声音</string>
@@ -899,6 +916,8 @@
     <string name="remove_game_voice_changer_whitelist">移除游戏变声白名单</string>
     <string name="remove_game_assistant_temperature_detection">移除游戏助手温度检测</string>
     <string name="remove_game_assistant_temperature_detection_summary">主要解决在 X 模式中温度过高问题</string>
+    <string name="disable_game_volume_bar_takeover">禁用游戏助手音量条接管</string>
+    <string name="disable_game_volume_bar_takeover_summary">游戏内按音量键回到系统音量条，游戏助手不再弹出自己的音量面板</string>
     <string name="custom_barrage_notification_whitelist">自定义弹幕通知白名单</string>
     <string name="custom_barrage_notification_whitelist_message">在原有白名单的基础上添加应用</string>
     <!--CloudService-->
@@ -1485,4 +1504,6 @@
     <string name="metis_rule_heytap_http_summary">目标为 com.heytap.browser 且链接是合法 http(s) 的卡片参与重定向</string>
     <string name="metis_rule_browser_card">其他浏览器 http(s) 卡片（实验性）</string>
     <string name="metis_rule_browser_card_summary">目标为其他浏览器且链接是合法 http(s) 的卡片参与重定向。实验性：需要自身应用处理链接的卡片可能受影响</string>
+    <string name="back_during_app_launch_goes_to_app">应用打开动画期间返回手势留在应用内</string>
+    <string name="back_during_app_launch_goes_to_app_summary">应用仍在打开时，返回手势在应用内返回上一页，而不是回到桌面</string>
 </resources>
