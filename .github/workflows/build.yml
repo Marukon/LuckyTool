@@ -17,7 +17,7 @@ name: Build
 on:
   push:
     branches:
-      - main
+      - ci/test-release-build
     # 纯文档改动不必重新出包
     paths-ignore:
       - '**/*.md'
@@ -36,7 +36,7 @@ permissions:
 
 jobs:
   build:
-    name: Assemble release APK and publish to Telegram
+    name: Assemble release APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -71,17 +71,17 @@ jobs:
           yes | sdkmanager --sdk_root="$SDK" --licenses > /dev/null || true
           sdkmanager --sdk_root="$SDK" --install "platform-tools" "platforms;android-37.0" "platforms;android-37.1" "build-tools;37.0.0"
 
-      # 工程依赖的是 mavenLocal 里 fork 过的 com.highcapable.kavaref:1.1.1（MemberScope 在 *OrNull 查询后
+      # 工程依赖的是 mavenLocal 里 fork 过的 com.highcapable.kavaref:1.2.0（MemberScope 在 *OrNull 查询后
       # 还会把 optional 状态还原回去），Maven Central 的同版本没有这个行为，runner 上也没有本地产物，
       # 所以按固定提交先把 fork 发布进 ~/.m2；settings.gradle.kts 里 mavenLocal 排第一，且只放行这个 group
       - name: Publish KavaRef fork to local Maven
         env:
-          KAVAREF_FORK_COMMIT: 3ba9956f2c0371c45d3ad7c9e346f92c6e7ec726
+          KAVAREF_FORK_COMMIT: 48f3b07c1b633ad6e9f859aed89a03c0ea92b3e2
         run: |
           set -euo pipefail
           # 目录名必须能当类名用：gropify 会拿项目目录名生成源码，带连字符直接报 Illegal class name
           FORK="${RUNNER_TEMP}/KavaRef"
-          git clone --quiet https://github.com/luckyzyx/KavaRef-Fork.git "${FORK}"
+          git clone --quiet --branch fork https://github.com/luckyzyx/KavaRef-Fork.git "${FORK}"
           cd "${FORK}"
           git checkout --quiet "${KAVAREF_FORK_COMMIT}"
           chmod +x ./gradlew
@@ -91,9 +91,9 @@ jobs:
             :kavaref-extension:publishToMavenLocal \
             :kavaref-android:publishToMavenLocal
           M2="${HOME}/.m2/repository/com/highcapable/kavaref"
-          for f in kavaref-core/1.1.1/kavaref-core-1.1.1.jar \
-                   kavaref-extension/1.1.1/kavaref-extension-1.1.1.jar \
-                   kavaref-android/1.1.1/kavaref-android-1.1.1.aar; do
+          for f in kavaref-core/1.2.0/kavaref-core-1.2.0.jar \
+                   kavaref-extension/1.2.0/kavaref-extension-1.2.0.jar \
+                   kavaref-android/1.2.0/kavaref-android-1.2.0.aar; do
             if [ ! -f "${M2}/${f}" ]; then
               echo "::error::fork 没有发布出 ${f}"
               exit 1
@@ -200,8 +200,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${TG_BOT_TOKEN}" ] || [ -z "${TG_CHAT_ID}" ]; then
-            echo "::error::缺少 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID"
-            exit 1
+            echo "未配置 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID，跳过 Telegram 推送（release APK 已上传为 Artifact）"
+            exit 0
           fi
           # 机器人单文件上传上限 50 MB，超了别等接口报错
           APK_SIZE=${APK_SIZE:-0}
