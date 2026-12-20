@@ -12,7 +12,7 @@
 #   文件里的 versionCode + GitHub run_number，这样既接着同一条增长线，又不会撞号；
 # 预置方式见 Set build number 一步，临时改动只存在于 runner，不回写仓库。
 
-name: Build
+name: Build1
 
 on:
   push:
