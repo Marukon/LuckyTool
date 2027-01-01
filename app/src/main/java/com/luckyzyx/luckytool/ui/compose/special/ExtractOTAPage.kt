@@ -1,7 +1,7 @@
 package com.luckyzyx.luckytool.ui.compose.special
 
 import android.annotation.SuppressLint
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.DisposableEffect
@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.database.getStringOrNull
 import com.luckyzyx.luckytool.R
+import com.luckyzyx.luckytool.ui.compose.components.PrefActionColumn
 import com.luckyzyx.luckytool.ui.compose.components.PrefButton
 import com.luckyzyx.luckytool.ui.compose.components.PrefNote
 import com.luckyzyx.luckytool.ui.compose.PageSpec
@@ -50,6 +51,7 @@ object ExtractOTAPage {
     /** 由内容组合时注册的加载器驱动 onRefresh（suspend 回调在内容重组时重绑定） */
     private var reloader: (suspend () -> Unit)? = null
 
+    /** 页面规格：无作用域、无重启，下拉刷新调用内容组合时注册的 [reloader] */
     val spec = PageSpec(
         pageKey = "extract_ota",
         prefsName = SettingsPrefs,
@@ -62,6 +64,7 @@ object ExtractOTAPage {
         custom(key = "extract_ota_body") {
             var dataList by remember { mutableStateOf<List<String>>(emptyList()) }
 
+            /** 在 IO 线程拷贝并只读打开 ota.db，把 pkgList 表格式化为多行文本；任一环节失败返回空列表 */
             suspend fun load(): List<String> = withContext(Dispatchers.IO) {
                 try {
                     val command =
@@ -117,6 +120,7 @@ object ExtractOTAPage {
                 }
             }
 
+            /** 重新加载 OTA 数据并写入组合状态 */
             suspend fun reload() {
                 dataList = load()
             }
@@ -131,7 +135,17 @@ object ExtractOTAPage {
             val tipsText = if (isZh(c)) "使用此功能时,禁止删除与遗漏数据" else ""
             val fullText = if (dataList.isNotEmpty()) formatStringAuto(dataList, "\n") else ""
 
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            PrefActionColumn(
+                padding = PaddingValues(16.dp),
+                action = {
+                    PrefButton(
+                        text = copyText,
+                        onClick = { c.copyStr(fullText) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = fullText.isNotBlank(),
+                    )
+                },
+            ) {
                 // 页内文字统一走 PrefNote：字号、配色按外观线分派，这里只声明对齐与留白
                 if (tipsText.isNotBlank()) {
                     PrefNote(
@@ -153,13 +167,6 @@ object ExtractOTAPage {
                         textAlign = TextAlign.Center,
                     )
                 }
-                // 复制动作是页面级主操作，交给 PrefButton：COUI 线 accent 胶囊，material 线 M3 填充按钮
-                PrefButton(
-                    text = copyText,
-                    onClick = { c.copyStr(fullText) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = fullText.isNotBlank(),
-                )
             }
         }
     }

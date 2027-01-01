@@ -1,14 +1,13 @@
 package com.luckyzyx.luckytool.ui.compose.pages
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import android.os.SystemClock
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,35 +15,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.itos.coui.text.CouiTextKind
-import com.itos.coui.text.Text as CouiText
-import com.itos.coui.theme.CouiTheme
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.service.GlobalFuncService
 import com.luckyzyx.luckytool.ui.activity.MainActivity
-import com.luckyzyx.luckytool.ui.compose.components.ActionListDialog
-import com.luckyzyx.luckytool.ui.compose.components.ChoiceItem
+import com.luckyzyx.luckytool.ui.compose.components.DialogHost
 import com.luckyzyx.luckytool.ui.compose.components.MainPageActivationEffect
+import com.luckyzyx.luckytool.ui.compose.components.UpdateDialogHost
+import com.luckyzyx.luckytool.ui.compose.components.UpdateStage
 import com.luckyzyx.luckytool.ui.compose.components.currentDialogStyle
 import com.luckyzyx.luckytool.ui.service.XposedServiceBridge
 import com.luckyzyx.luckytool.ui.shell.ShellBadgeState
-import com.luckyzyx.luckytool.ui.theme.LocalUiMode
-import com.luckyzyx.luckytool.ui.theme.UiMode
 import com.luckyzyx.luckytool.utils.DeviceInfoEntry
 import com.luckyzyx.luckytool.utils.DeviceUtils
 import com.luckyzyx.luckytool.utils.DonateUtils
 import com.luckyzyx.luckytool.utils.PrefState
 import com.luckyzyx.luckytool.utils.RestartMenuUtils
 import com.luckyzyx.luckytool.utils.SettingsPrefs
-import com.luckyzyx.luckytool.utils.UpdateChangelogDialog
-import com.luckyzyx.luckytool.utils.UpdateDownloadProgressDialog
-import com.luckyzyx.luckytool.utils.UpdateDownloadSourceDialog
-import com.luckyzyx.luckytool.utils.UpdateDownloadedDialog
 import com.luckyzyx.luckytool.utils.UpdateUtils
 import com.luckyzyx.luckytool.utils.copyStr
+import com.luckyzyx.luckytool.utils.getBuildType
 import com.luckyzyx.luckytool.utils.getDeviceInfoEntries
 import com.luckyzyx.luckytool.utils.getOSVersionCode
 import com.luckyzyx.luckytool.utils.getVersionCode
@@ -56,18 +46,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 主页数据与操作入口，展示层按当前主题使用对应的原生组件。
+ *
+ * @param isCurrentPage 当前是否处于前台选中页；非选中页不发起数据读取，也不渲染弹层。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
     val context = LocalContext.current
     val settings = remember { PrefState.of(context, SettingsPrefs) }
     val zh = remember(context) { isZh(context) }
-    // 隐藏功能可在运行期被「关于作者」长按反复切换：必须走可观察 Flow，
+    // 隐藏功能可在运行期被「关于作者」弹窗里连续点击署名 7 次反复切换：必须走可观察 Flow，
     // 不能用 remember 快照（否则开关关掉后 isDev 仍停留在组合时的旧值）
     val isDev by settings.booleanFlow("hidden_function", false).collectAsStateWithLifecycle()
 
@@ -78,28 +69,25 @@ fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
     var rootVersion by remember { mutableStateOf<String?>(null) }
     var frameworkVersion by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    // 两组读取各自保留在途任务，重新进入主页时先取消旧任务，避免旧结果覆盖新状态
     var runtimeInfoJob by remember { mutableStateOf<Job?>(null) }
     var deviceInfoJob by remember { mutableStateOf<Job?>(null) }
     var updateInfo by remember { mutableStateOf<String?>(null) }
     var updateClick by remember { mutableStateOf<(() -> Unit)?>(null) }
     var latestUpdate by remember { mutableStateOf<UpdateUtils.UpdateInfo?>(null) }
     var showAbout by remember { mutableStateOf(false) }
-    var aboutText by remember { mutableStateOf("") }
     var dexDialogVisible by remember { mutableStateOf(false) }
     var pendingOsVersion by remember { mutableStateOf("") }
-    var showRestartMenu by remember { mutableStateOf(false) }
+    // 重启菜单是顶栏的弹出菜单，这里只留它选中的动作，动作层换层成对话框
+    var pendingRestartAction by remember { mutableStateOf<String?>(null) }
     var showOptimizeDex by remember { mutableStateOf(false) }
     var showDonateList by remember { mutableStateOf(false) }
-    var showQrType by remember { mutableIntStateOf(-1) }
     var updateStage by remember { mutableStateOf<UpdateStage?>(null) }
 
-    // 长按作者名切换隐藏功能：两条线共用同一份写入与文案，避免两处分叉各自维护
-    fun toggleHiddenFunction() {
-        val newValue = !settings.getBoolean("hidden_function", false)
-        settings.set("hidden_function", newValue)
-        aboutText = if (newValue) "忆清鸣、luckyzyx T" else "忆清鸣、luckyzyx"
-    }
-
+    /**
+     * 检查系统更新后是否需要提示重新优化 Dex：仅 Android 14 及以上生效，
+     * 当前 OTA 与上次已记录/已忽略的版本不同且弹窗未打开时弹出一次。
+     */
     fun checkDexOptimize(controller: com.luckyzyx.luckytool.IGlobalFuncController?) {
         if (getOSVersionCode < 34) return
         val getOs = settings.getString("current_os_version", "")
@@ -112,9 +100,12 @@ fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
         }
     }
 
+    /** 自动检查更新：受 auto_check_update 开关控制；发布信息不完整时视为无更新，仅版本号更高时展示更新入口并置导航角标。 */
     fun checkForUpdates() {
         if (!settings.getBoolean("auto_check_update", true)) return
-        UpdateUtils(activity, isDev).checkUpdate { info ->
+        UpdateUtils(activity).checkUpdate { info ->
+            // 没有安装包的发布给不出可点的下载入口，当作没有更新处理
+            if (info.fileName.isEmpty() || info.downloadUrl.isEmpty()) return@checkUpdate
             // 只留存发布信息，长按状态卡是否可用在展示侧按当前 isDev 现场判定
             latestUpdate = info
             // 导航角标：有新版本时在「主页」tab 上提示（受主题页的导航角标开关控制）
@@ -126,7 +117,12 @@ fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
         }
     }
 
-    // 仅当前页首次激活或恢复前台时读取；预组合其他标签不会发起服务请求。
+    /**
+     * 读取主页数据：仅当前页首次激活或恢复前台时读取，预组合其他标签不会发起服务请求。
+     *
+     * 重新进入时先取消上一轮任务，再并行读取 Root/Xposed 版本与设备信息；设备信息命中缓存时跳过 AIDL，
+     * 读取结果回写页面状态并检查是否需要提示重新优化 Dex。
+     */
     fun loadHomeData() {
         runtimeInfoJob?.cancel()
         runtimeInfoJob = scope.launch {
@@ -168,18 +164,15 @@ fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
         state = HomeDashboardState(
             moduleActive = moduleActive,
             moduleVersion = "$getVersionName ($getVersionCode)",
+            buildType = getBuildType,
             rootVersion = rootVersion,
             frameworkVersion = frameworkVersion,
             deviceInfo = systemInfo,
             updateVersion = updateInfo,
             showNotice = zh,
         ),
-        onRestart = { showRestartMenu = true },
-        onAbout = {
-            aboutText = if (settings.getBoolean("hidden_function", false)) "忆清鸣、luckyzyx T"
-                else "忆清鸣、luckyzyx"
-            showAbout = true
-        },
+        onRestart = { pendingRestartAction = it },
+        onAbout = { showAbout = true },
         onUpdate = { updateClick?.invoke() },
         onStatusLongClick = statusCardLongClick,
         onCopyDeviceInfo = {
@@ -199,21 +192,26 @@ fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
     // 异步结果可以保留，但只在主页真正可交互时展示弹层。
     if (!isCurrentPage) return
 
-    if (showAbout) {
+    DialogHost(visible = showAbout) {
         currentDialogStyle().Alert(
             onDismissRequest = { showAbout = false },
             confirmLabel = stringResource(android.R.string.ok),
             onConfirm = { showAbout = false },
             title = stringResource(R.string.about_author),
-            content = { AboutDialogText(aboutText, onLongClick = { toggleHiddenFunction() }) },
+            content = {
+                AboutDialogText(stringResource(R.string.app_author)) {
+                    // 计数达到后切换隐藏功能：开启时展示开发入口，再次触发关闭；toast 回报写入后的开关值
+                    val enabled = !settings.getBoolean("hidden_function", false)
+                    settings.set("hidden_function", enabled)
+                    context.showToast(enabled.toString())
+                }
+            },
         )
     }
 
-    if (showRestartMenu) {
-        RestartMenuUtils.RestartMenuDialog(context) { showRestartMenu = false }
-    }
+    RestartMenuUtils.RestartMenuDialogs(context, pendingRestartAction) { pendingRestartAction = null }
 
-    if (dexDialogVisible) {
+    DialogHost(visible = dexDialogVisible) {
         currentDialogStyle().Alert(
             onDismissRequest = { dexDialogVisible = false },
             confirmLabel = stringResource(android.R.string.ok),
@@ -234,7 +232,7 @@ fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
         )
     }
 
-    if (showOptimizeDex) {
+    DialogHost(visible = showOptimizeDex) {
         RestartMenuUtils.OptimizeDexDialog(
             context,
             RestartMenuUtils.buildScopeMaps(
@@ -244,91 +242,56 @@ fun HomePage(activity: MainActivity, isCurrentPage: Boolean = true) {
         ) { showOptimizeDex = false }
     }
 
-    if (showDonateList) {
-        // 动作列表只维护一份数据，且用 key 而不是下标路由：
-        // patreon 在非中文环境追加到末尾，用下标判断就得依赖列表长度，key 不随插入位置漂移。
-        val donateItems = arrayListOf(
-            ChoiceItem(key = "qq", title = stringResource(R.string.qq)),
-            ChoiceItem(key = "wechat", title = stringResource(R.string.wechat)),
-            ChoiceItem(key = "alipay", title = stringResource(R.string.alipay)),
-        )
-        // 非中文环境追加 patreon（恒为列表末位）
-        if (!zh) {
-            donateItems.add(ChoiceItem(key = "patreon", title = stringResource(R.string.patreon)))
-        }
-        ActionListDialog(
-            // ActionListDialog 的 title 必填，用捐赠入口自己的文案补上
-            title = stringResource(R.string.donate),
-            items = donateItems,
-            onDismiss = { showDonateList = false },
-            onSelect = { item ->
-                // 先关弹层再执行动作：路由可能紧接着打开另一个弹层，关闭必须排在它前面
-                showDonateList = false
-                when (item.key) {
-                    "qq" -> showQrType = 0
-                    "wechat" -> showQrType = 1
-                    "alipay" -> showQrType = 2
-                    "patreon" -> context.openUrl("https://www.patreon.com/LuckyTool")
-                }
-            },
-            // 这里不造「取消」：showCancel = false 让整行动作区都不画
-            showCancel = false,
-        )
-    }
+    DonateUtils.DonationDialogs(
+        visible = showDonateList,
+        onDismiss = { showDonateList = false },
+        onOpenList = { title -> activity.requestFunctionNavigation("donate", title) },
+    )
 
-    if (showQrType >= 0) {
-        DonateUtils.DonateQRDialog(showQrType) { showQrType = -1 }
-    }
-
-    when (val stage = updateStage) {
-        null -> Unit
-        is UpdateStage.Changelog -> UpdateChangelogDialog(
-            context, stage.info, isDev,
-            onDismiss = { updateStage = null },
-            onDownload = {
-                val apkFile = UpdateUtils(context).prepareApkFile(stage.info.fileName)
-                updateStage = if (apkFile.exists()) {
-                    UpdateStage.Downloaded(stage.info, apkFile)
-                } else {
-                    UpdateStage.Source(stage.info, apkFile)
-                }
-            },
-        )
-        is UpdateStage.Source -> UpdateDownloadSourceDialog(
-            context, stage.info.downloadUrl, isDev,
-            onDismiss = { updateStage = null },
-            onSelect = { url -> updateStage = UpdateStage.Downloading(stage.apkFile, url) },
-        )
-        is UpdateStage.Downloaded -> UpdateDownloadedDialog(
-            context, stage.apkFile, isDev,
-            onDismiss = { updateStage = null },
-            onDownloadAgain = {
-                stage.apkFile.delete()
-                updateStage = UpdateStage.Source(stage.info, stage.apkFile)
-            },
-            onInstall = { UpdateUtils(context).installApk(stage.apkFile) },
-        )
-        is UpdateStage.Downloading -> UpdateDownloadProgressDialog(
-            context, stage.apkFile, stage.url,
-            onDismiss = { updateStage = null },
-        )
-    }
+    // 更新对话框由共用宿主渲染，主页只持有状态
+    UpdateDialogHost(context, updateStage) { updateStage = it }
 }
 
+/** 连续点击署名文案触发隐藏功能所需的次数；触发一次后计数清零，需重新累计。 */
+private const val ABOUT_HIDDEN_CLICK_COUNT = 7
+
+/** 相邻两次点击允许的最大间隔（毫秒）：超过即视为重新计数，避免零散点击慢慢累计触发。 */
+private const val ABOUT_HIDDEN_CLICK_TIMEOUT_MS = 1_500L
+
 /**
- * 关于弹窗的正文：整段可长按（连续点击若干次解锁隐藏功能）。
+ * 弹窗署名文案：连续点击 [ABOUT_HIDDEN_CLICK_COUNT] 次触发隐藏功能开关。
+ *
+ * 两次点击间隔超过 [ABOUT_HIDDEN_CLICK_TIMEOUT_MS] 毫秒时重新计数，触发后同样清零；
+ * 计数只保存在本组合内，弹窗关闭被移除组合后随之重置。
  *
  * 文字控件按外观线取各自的组件库与配色：直接混用会在深色外观下取到不合适的正文色。
- * 点击故意留空动作：只为了让长按手势成立。
+ *
+ * @param text 要展示的署名文案
+ * @param onTrigger 连续点击达到次数后执行的动作，每次触发后都需重新累计点击
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AboutDialogText(text: String, onLongClick: () -> Unit) {
-    val longPressable = Modifier
+private fun AboutDialogText(text: String, onTrigger: () -> Unit) {
+    // 已累计的连续点击次数，0 表示尚未开始计数；与 lastClickAt 一起决定下一次点击是否接续
+    var clickCount by remember { mutableIntStateOf(0) }
+    // 上一次点击的 uptimeMillis 时间戳，用于判断两次点击是否仍属同一轮连续点击
+    var lastClickAt by remember { mutableLongStateOf(0L) }
+    val multiClickable = Modifier
         .fillMaxWidth()
-        .combinedClickable(onClick = {}, onLongClick = onLongClick)
-    // 正文样式与留白由弹窗样式位给：调用方只负责长按手势
-    currentDialogStyle().BodyText(text = text, modifier = longPressable)
+        .clickable {
+            val now = SystemClock.uptimeMillis()
+            // 已在计数中且未超时才接续，否则本次点击作为新一轮的第 1 次
+            val continued = clickCount > 0 && now - lastClickAt <= ABOUT_HIDDEN_CLICK_TIMEOUT_MS
+            val count = if (continued) clickCount + 1 else 1
+            lastClickAt = now
+            if (count >= ABOUT_HIDDEN_CLICK_COUNT) {
+                clickCount = 0
+                onTrigger()
+            } else {
+                clickCount = count
+            }
+        }
+    // 正文样式与留白由弹窗样式位给：调用方只负责连续点击计数
+    currentDialogStyle().BodyText(text = text, modifier = multiClickable)
 }
 
 /**
@@ -336,25 +299,27 @@ private fun AboutDialogText(text: String, onLongClick: () -> Unit) {
  * 避免每次进入主页都重新走一遍 AIDL 调用。
  */
 private object DeviceInfoCache {
+    /**
+     * 一次设备信息读取的快照。
+     *
+     * @property ota 读取时的 OTA 版本，用作缓存是否仍有效的键
+     * @property entries 该次读取得到的设备信息条目
+     */
     private data class Snapshot(val ota: String?, val entries: List<DeviceInfoEntry>)
 
+    /** 最近一次写入的快照；volatile 保证其他线程能读到最新引用。 */
     @Volatile
     private var snapshot: Snapshot? = null
 
+    /** 缓存中的设备信息条目；尚无缓存时为 null，页面拿它做首帧种子。 */
     val info: List<DeviceInfoEntry>? get() = snapshot?.entries
 
+    /** 仅当缓存记录的 OTA 与当前一致时返回条目，否则返回 null 让调用方重新读取。 */
     fun get(otaVersion: String?): List<DeviceInfoEntry>? =
         snapshot?.takeIf { it.ota == otaVersion }?.entries
 
+    /** 用当前 OTA 版本与条目覆盖缓存。 */
     fun put(otaVersion: String?, value: List<DeviceInfoEntry>) {
         snapshot = Snapshot(otaVersion, value)
     }
-}
-
-/** 更新对话框状态机：更新日志 → 下载源 → 下载中 → 已下载 */
-private sealed class UpdateStage {
-    data class Changelog(val info: UpdateUtils.UpdateInfo) : UpdateStage()
-    data class Source(val info: UpdateUtils.UpdateInfo, val apkFile: File) : UpdateStage()
-    data class Downloaded(val info: UpdateUtils.UpdateInfo, val apkFile: File) : UpdateStage()
-    data class Downloading(val apkFile: File, val url: String) : UpdateStage()
 }

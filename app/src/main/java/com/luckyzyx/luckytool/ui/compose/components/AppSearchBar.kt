@@ -30,6 +30,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import com.itos.coui.button.CouiButtonDefaults
+import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.icons.CouiIcons
 import com.itos.coui.search.CouiSearchBarDefaults
 import com.itos.coui.shape.CouiCapsuleShape
@@ -45,8 +47,8 @@ import com.luckyzyx.luckytool.ui.theme.UiMode
  *
  * 库里的 [com.itos.coui.search.SearchBar] 是「常驻搜索 + 分裂取消胶囊」的顶栏浮层形态，要自己的采样背景源，
  * 放进页面正文或弹层会取不到背景而抛错；所以这里自己画一条，但尺寸与着色照抄库的搜索条：
- * 高度、图标尺寸与图标槽、胶囊形状、底色与清除键的圆形底都取自 [CouiSearchBarDefaults]，
- * 间距见 [AppListHeadSpec]，material 线只换配色，版式一致。
+ * 图标尺寸与图标槽、胶囊形状、底色与清除键的圆形底取自 [CouiSearchBarDefaults]，
+ * 搜索条高度与间距见 [AppListHeadSpec]，material 线只换配色，版式一致。
  *
  * - [onFilterClick] 为 null 时不出筛选入口（只搜索、不排序时用）。
  * - 输入非空才出清除键，点击即回调空串，清空动作由页面自己落库。
@@ -116,23 +118,30 @@ internal fun AppSearchBar(
 
 /** 搜索条一行内的配色与字体：版式两条线共用，这里只按线取语义色、字体与胶囊形状。 */
 private class AppSearchFieldColors(
+    /** 胶囊底色。 */
     val fill: Color,
+    /** 强调色：输入光标与筛选入口激活态。 */
     val accent: Color,
+    /** 提示文字、前置图标与未激活筛选图标的次级色。 */
     val hint: Color,
+    /** 输入文字样式，已包含可用态对应的前景色。 */
     val text: TextStyle,
     /** 清除键的圆形底色，压着白色叉号。 */
     val clear: Color,
+    /** 胶囊裁剪形状：COUI 线为胶囊，Material 线为圆形。 */
     val shape: Shape,
 )
 
+/** 按当前外观线与可用态取搜索条的配色、字体与形状；两条线只差语义色与形状，版式尺寸一致。 */
 @Composable
 private fun appSearchFieldColors(enabled: Boolean): AppSearchFieldColors = when (LocalUiMode.current) {
     UiMode.Coui -> {
         val scheme = CouiTheme.colorScheme
         val defaults = CouiSearchBarDefaults.colors(CouiTheme.isDark)
         AppSearchFieldColors(
-            // 底色用库内搜索条那一档：COUI 色板里页面与卡片同档，叠半透明正文色分不开，必须取实色
-            fill = defaults.fallbackBackground,
+            // 弹层内只叠加中性半透明色，保留面板的背景模糊。
+            fill = if (LocalFlatRows.current) CouiButtonDefaults.secondaryColors().surface
+                else defaults.fallbackBackground,
             accent = scheme.accent,
             hint = defaults.secondary,
             text = rememberCouiTextStyle(CouiTextKind.Search).copy(
@@ -176,7 +185,7 @@ private fun ClearSearchButton(onClick: () -> Unit, enabled: Boolean, colors: App
             contentAlignment = Alignment.Center,
         ) {
             when (LocalUiMode.current) {
-                UiMode.Coui -> Icon(
+                UiMode.Coui -> CouiIcon(
                     imageVector = CouiIcons.Filled.Close,
                     contentDescription = stringResource(R.string.appinfo_clear_search),
                     modifier = Modifier.size(AppListHeadSpec.FieldClearGlyphSize),
@@ -198,7 +207,7 @@ private fun ClearSearchButton(onClick: () -> Unit, enabled: Boolean, colors: App
 @Composable
 private fun SearchLeadingIcon(tint: Color) {
     when (LocalUiMode.current) {
-        UiMode.Coui -> Icon(
+        UiMode.Coui -> CouiIcon(
             imageVector = CouiIcons.Outlined.Search,
             contentDescription = null,
             modifier = Modifier.size(AppListHeadSpec.FieldIconSize),
@@ -237,7 +246,7 @@ private fun SearchSlotIcon(
         contentAlignment = Alignment.Center,
     ) {
         when (LocalUiMode.current) {
-            UiMode.Coui -> Icon(
+            UiMode.Coui -> CouiIcon(
                 imageVector = couiIcon,
                 contentDescription = contentDescription,
                 modifier = Modifier.size(AppListHeadSpec.FieldIconSize),

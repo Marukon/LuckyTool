@@ -21,10 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.R as LucideR
 import com.luckyzyx.luckytool.R
 
 /**
@@ -66,22 +68,27 @@ private enum class ChoiceIndicator {
  * @param actions 行尾自定义动作槽（多选 Pin 之类），与勾选框同处行尾。
  */
 private class ChoiceRowModel(
+    /** 行数据。 */
     val item: ChoiceItem,
+    /** 当前是否选中。 */
     val checked: Boolean,
+    /** 行首指示器形态，同时决定整行的交互语义。 */
     val indicator: ChoiceIndicator,
+    /** 行尾自定义动作槽（多选 Pin 之类），与勾选框同处行尾。 */
     val actions: (@Composable () -> Unit)? = null,
 )
 
 /**
  * 底部按钮模型：onConfirm 为 null 时只剩「取消」（动作列表形态）；
- * confirmEnabled = false 时「确定」照常占位但呈禁用态（单选未选中时不再「点了没反应」）；
- * showCancel = false 时连「取消」也不画，供「不可关闭」的调用方去掉整行动作区。
+ * confirmEnabled = false 时「确定」照常占位但呈禁用态。
  */
 private class ChoiceButtons(
+    /** 取消回调，点击取消、返回键或点击外部时触发。 */
     val onCancel: () -> Unit,
+    /** 确认回调；null 时不画确认位（动作列表形态）。 */
     val onConfirm: (() -> Unit)?,
+    /** 确认按钮是否可用；false 时仍占位但置灰。 */
     val confirmEnabled: Boolean = true,
-    val showCancel: Boolean = true,
 )
 
 /**
@@ -133,8 +140,9 @@ fun SingleChoiceDialog(
  * 内部按钮自带 clickable，指针事件在子层被消费，行点击收不到。
  *
  * [header] 渲染在列表上方、正文内（不随 LazyColumn 滚动），供调用方放搜索框；
- * [showSelectAll] 额外画一行「全选 / 清空 + 已选 x/y」——选中态是组件内部临时态，调用方改不了，
- * 所以这行只能由组件自己画，作用范围是当前传入的 [items]（调用方过滤后即「全选可见项」）。
+ * [showSelectAll] 额外画一行「已选 x/y + 全选切换图标按钮」——选中态是组件内部临时态，调用方改不了，
+ * 所以这行只能由组件自己画，切换只作用于当前传入的 [items] 中 enabled 的项
+ * （调用方过滤后即「全选可见项」），全部已选时再点同一按钮取消这些可见项。
  */
 @Composable
 fun MultiChoiceDialog(
@@ -182,13 +190,16 @@ fun MultiChoiceDialog(
                         // 直接取 selection.size 会算出「已选 5 / 3」这种荒唐值
                         selectedCount = items.count { it.key in selection },
                         totalCount = items.size,
-                        onSelectAll = {
+                        allSelected = allEnabledKeys.isNotEmpty() && allEnabledKeys.all { it in selection },
+                        enabled = allEnabledKeys.isNotEmpty(),
+                        onToggleAll = {
                             haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            selection = selection + allEnabledKeys
-                        },
-                        onClear = {
-                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            selection = emptySet()
+                            // 与全选同一范围：只并入或移除当前可见的 enabled 项，隐藏项保持原样
+                            selection = if (allEnabledKeys.all { it in selection }) {
+                                selection - allEnabledKeys
+                            } else {
+                                selection + allEnabledKeys
+                            }
                         },
                     )
                 }
@@ -222,8 +233,6 @@ fun ActionListDialog(
     onSelect: (ChoiceItem) -> Unit,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
-    /** 不可关闭的场景（例如 release 版下载源选择）传 false：整行动作区不画，而不是渲染一个点了没反应的「取消」 */
-    showCancel: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     val onRowClick: (ChoiceItem) -> Unit = { item ->
@@ -240,15 +249,14 @@ fun ActionListDialog(
         rows = rows,
         onDismiss = onDismiss,
         onRowClick = onRowClick,
-        buttons = ChoiceButtons(onCancel = onDismiss, onConfirm = null, showCancel = showCancel),
+        buttons = ChoiceButtons(onCancel = onDismiss, onConfirm = null),
         modifier = modifier,
         header = header,
     )
 }
 
 /**
- * 三处入口共用的弹窗外壳：标题、正文与按钮行都交给弹窗版式，
- * 「只剩取消」「一个按钮都不画」由版式自己消化，这里不做分支。
+ * 三处入口共用的弹窗外壳。动作列表只显示取消按钮。
  */
 @Composable
 private fun ChoiceDialogFrame(
@@ -266,8 +274,7 @@ private fun ChoiceDialogFrame(
         onConfirm = buttons.onConfirm,
         modifier = modifier,
         title = title,
-        // showCancel = false 时不给次级位；与确认位同时为空即无按钮的展示型弹层
-        secondaryLabel = if (buttons.showCancel) stringResource(android.R.string.cancel) else null,
+        secondaryLabel = stringResource(android.R.string.cancel),
         onSecondary = buttons.onCancel,
         confirmEnabled = buttons.confirmEnabled,
         // 正文是惰性列表：外壳若再套一层滚动会内外同向抢手势
@@ -367,38 +374,44 @@ private fun ChoiceRow(
 }
 
 /**
- * 多选的「全选 / 清空 + 已选 x/y」行。选中态是组件内部临时态，调用方改不了，所以这行只能由组件自己画；
- * 全选只并入当前传入的 enabled 项，调用方已按搜索过滤，因此等价于「全选可见项」。
+ * 多选的「已选 x/y + 全选切换」行。选中态是组件内部临时态，调用方改不了，所以这行只能由组件自己画；
+ * 按钮形态与应用选择器状态行一致：单个图标按钮，未全选时显示全选图标，全选后换成取消全选图标。
+ * 切换只作用于当前传入的 enabled 项，调用方已按搜索过滤，因此等价于「全选可见项」。
  */
 @Composable
 private fun ChoiceSelectAllRow(
     selectedCount: Int,
     totalCount: Int,
-    onSelectAll: () -> Unit,
-    onClear: () -> Unit,
+    allSelected: Boolean,
+    enabled: Boolean,
+    onToggleAll: () -> Unit,
 ) {
     val countText =
         stringResource(R.string.appinfo_selected_count, selectedCount) + " / " + totalCount
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        // 上方是搜索条：留出与应用选择器状态行一致的间距，避免图标按钮贴着搜索框底边
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PrefNote(text = countText)
-        Row {
-            currentPrefStyle().TextButton(
-                text = stringResource(R.string.appinfo_select_all),
-                onClick = onSelectAll,
-                modifier = Modifier,
-                enabled = true,
-            )
-            currentPrefStyle().TextButton(
-                text = stringResource(R.string.appinfo_deselect_all),
-                onClick = onClear,
-                modifier = Modifier,
-                enabled = true,
-            )
-        }
+        val description = stringResource(
+            if (allSelected) R.string.appinfo_deselect_all else R.string.appinfo_select_all,
+        )
+        val painter = painterResource(
+            if (allSelected) LucideR.drawable.lucide_ic_list_x else LucideR.drawable.lucide_ic_list_checks,
+        )
+        currentPrefStyle().IconButton(
+            onClick = onToggleAll,
+            contentDescription = description,
+            modifier = Modifier,
+            enabled = enabled,
+            icon = null,
+            painter = painter,
+            danger = false,
+        )
     }
 }
 

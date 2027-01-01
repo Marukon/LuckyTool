@@ -1,7 +1,6 @@
 package com.luckyzyx.luckytool.ui.compose.special
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +22,7 @@ import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.data.DisplayMode
 import com.luckyzyx.luckytool.service.RefreshRateService
 import com.luckyzyx.luckytool.ui.compose.PageSpec
+import com.luckyzyx.luckytool.ui.compose.components.PrefActionColumn
 import com.luckyzyx.luckytool.ui.compose.components.PrefButton
 import com.luckyzyx.luckytool.ui.compose.components.PrefGroup
 import com.luckyzyx.luckytool.ui.compose.components.PrefNote
@@ -33,7 +33,9 @@ import com.luckyzyx.luckytool.ui.compose.special.ForceFpsPage.BIND_TIMEOUT_MS
 import com.luckyzyx.luckytool.ui.compose.special.ForceFpsPage.reloader
 import com.luckyzyx.luckytool.utils.GlobalKeyValue.keyFpsAutoStart
 import com.luckyzyx.luckytool.utils.GlobalKeyValue.keyFpsCur
+import com.luckyzyx.luckytool.utils.LogUtils
 import com.luckyzyx.luckytool.utils.SettingsPrefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -76,7 +78,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * 1. FPS 数据卡：`supportModes` 模式单选列表（displayMode 数据）置顶，独立一张卡片；
  * 2. 加载中 / 无数据提示：数据卡没有内容时在该位置给出落点；
  * 3. 设置卡：自启（`keyFpsAutoStart`）+ 显示刷新率合并为一张卡片；
- * 4. 恢复默认刷新率按钮 + 底部提示文案。
+ * 4. 恢复默认刷新率按钮 + 底部提示文案：与上方内容同处一列，随页面一起滚动，不悬浮。
  *
  * 水平内缩：分组卡片的内缩统一由 [PrefGroup] 按外观线给（两条线都是 16dp），
  * 页级 padding 因此只留垂直方向；页面自绘的按钮与提示文字不经分组，自己补 16dp 才能与卡片对齐。
@@ -88,9 +90,13 @@ object ForceFpsPage {
     /** bind 回调可能永不触发，超时兜底避免页面卡在加载中 */
     private const val BIND_TIMEOUT_MS = 5_000L
 
+    /** 日志标签，记录控制器加载失败 */
+    private const val TAG = "ForceFpsPage"
+
     /** 由内容组合时注册的加载器驱动 onRefresh */
     private var reloader: (suspend () -> Unit)? = null
 
+    /** 页面规格：无作用域、无重启，下拉刷新调用内容注册的 [reloader] */
     val spec = PageSpec(
         pageKey = "force_fps",
         prefsName = SettingsPrefs,
@@ -108,6 +114,7 @@ object ForceFpsPage {
             var displayRefreshRate by remember { mutableStateOf(false) }
             var loading by remember { mutableStateOf(true) }
 
+            /** 带超时地绑定刷新率服务并请求控制器；超时或绑定失败回调未到返回 null */
             suspend fun fetchController(): IRefreshRateController? =
                 withTimeoutOrNull(BIND_TIMEOUT_MS.milliseconds) {
                     suspendCancellableCoroutine { cont ->
@@ -115,24 +122,36 @@ object ForceFpsPage {
                     }
                 }
 
+            /**
+             * 拉取控制器并读取一次模式列表与显示开关快照；拉取失败时保留仍存活的旧控制器，
+             * 异常只记日志，最后一定结束加载态，避免从生命周期/页面协程向宿主抛错。
+             */
             suspend fun load() {
                 loading = true
-                // 拉不到就退回「仍存活的缓存控制器」；两者都没有才清空，避免把已加载的页面打回无数据
-                val live = fetchController() ?: RefreshRateService.getCachedController()
-                if (live != null) {
-                    val snapshot = withContext(Dispatchers.IO) {
-                        @Suppress("UNCHECKED_CAST")
-                        val list =
-                            (live.supportModes ?: ArrayList<DisplayMode>()) as ArrayList<DisplayMode>
-                        list to live.refreshRateDisplay
+                try {
+                    // 拉不到就退回「仍存活的缓存控制器」；两者都没有才清空，避免把已加载的页面打回无数据
+                    val live = fetchController() ?: RefreshRateService.getCachedController()
+                    if (live != null) {
+                        val snapshot = withContext(Dispatchers.IO) {
+                            @Suppress("UNCHECKED_CAST")
+                            val list =
+                                (live.supportModes ?: ArrayList<DisplayMode>()) as ArrayList<DisplayMode>
+                            list to live.refreshRateDisplay
+                        }
+                        modes = snapshot.first
+                        displayRefreshRate = snapshot.second
+                    } else {
+                        modes = emptyList()
                     }
-                    modes = snapshot.first
-                    displayRefreshRate = snapshot.second
-                } else {
-                    modes = emptyList()
+                    controller = live
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // 刷新率服务 IPC 失败只记日志，不让异常逃逸到页面线程
+                    LogUtils.e(TAG, "load", "load refresh rate controller failed: $e", true)
+                } finally {
+                    loading = false
                 }
-                controller = live
-                loading = false
             }
 
             // onRefresh 在组合之外调用加载器：用 SideEffect 注册，保证注册的是本次成功组合的实例
@@ -143,18 +162,45 @@ object ForceFpsPage {
             LaunchedEffect(Unit) { load() }
             // LifecycleEventEffect 的回调不是 suspend：经 rememberCoroutineScope 起协程
             val scope = rememberCoroutineScope()
-            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { load() } }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    runCatching { load() }.onFailure {
+                        LogUtils.e(TAG, "ON_RESUME", "resume load failed: $it", true)
+                    }
+                }
+            }
 
             val isUnsupport = modes.isEmpty()
             val fpsCur = state.getInt(keyFpsCur, -1)
             val fpsAutostart = state.getBoolean(keyFpsAutoStart, false)
 
             // 页级只留垂直外边距：分组卡片的水平内缩由 PrefGroup 提供
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            PrefActionColumn(
+                padding = PaddingValues(vertical = 8.dp),
+                spacing = 8.dp,
+                action = {
+                    // fpsRecover：持久化 -1 + 重置模式；开关可用性随 fpsCur==-1 自动失效
+                    PrefButton(
+                        text = stringResource(R.string.restore_default_refresh_rate),
+                        onClick = {
+                            controller?.resetRefreshRateMode()
+                            state.set(keyFpsCur, -1)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pageInset(),
+                        enabled = controller != null,
+                    )
+                },
+                footer = {
+                    PrefNote(
+                        text = stringResource(R.string.fps_tips),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, top = 10.dp, end = 16.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                },
             ) {
                 // FPS 数据卡：displayMode 模式列表置顶，独立一张卡片
                 // 单选以列表位置 index 为准：点击与选中态比的都是 index，mode.id 仅用于展示文本，
@@ -162,7 +208,7 @@ object ForceFpsPage {
                 PrefGroup(state = state) {
                     if (!isUnsupport) {
                         modes.forEachIndexed { index, mode ->
-                            custom {
+                            custom(hasLeading = true) {
                                 val title =
                                     "${mode.id}   ${mode.width} x ${mode.height}   ${mode.refreshRate}"
                                 val onSelect: () -> Unit = {
@@ -216,26 +262,6 @@ object ForceFpsPage {
                         )
                     }
                 }
-                // fpsRecover：持久化 -1 + 重置模式；开关可用性随 fpsCur==-1 自动失效
-                // COUI 线是 accent 填充胶囊，Material 线保持 M3 Button
-                PrefButton(
-                    text = stringResource(R.string.restore_default_refresh_rate),
-                    onClick = {
-                        controller?.resetRefreshRateMode()
-                        state.set(keyFpsCur, -1)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pageInset(),
-                    enabled = controller != null,
-                )
-                PrefNote(
-                    text = stringResource(R.string.fps_tips),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, top = 10.dp, end = 16.dp),
-                    textAlign = TextAlign.Center,
-                )
             }
         }
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -16,22 +17,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.itos.coui.chip.Chip
+import com.itos.coui.chip.CouiChipDefaults
 import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiTheme
 
-/**
- * 筛选标签：可反复切换选中态。
- *
- * 选中时用半透明 accent 底 + accent 文字，未选中用 container 底 + onSurfaceVariant 文字；
- * 两种状态都保持同一胶囊轮廓，切换时只换颜色，不会跳尺寸。
- * 排版交给外层（一般放进可横向滚动的 Row），这里只负责单个标签。
- */
+/** COUI Chip 负责排版与触摸反馈，筛选状态由面板控制；[trailingIcon] 非空时画在标签文字右侧。 */
 @Composable
 internal fun CouiFilterChip(
     label: String,
@@ -39,38 +40,55 @@ internal fun CouiFilterChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: ImageVector? = null,
 ) {
-    val colors = CouiTheme.colorScheme
-    val contentColor = when {
-        !enabled -> colors.onSurfaceVariant.copy(alpha = 0.38f)
-        selected -> colors.accent
-        else -> colors.onSurfaceVariant
-    }
-    CouiChipSurface(
+    val colors = CouiChipDefaults.colors()
+    Chip(
+        modifier = modifier.semantics { this.selected = selected },
         onClick = onClick,
-        modifier = modifier,
         enabled = enabled,
-        background = if (selected) colors.accent.copy(alpha = 0.16f) else colors.container,
+        colors = if (selected) {
+            colors.copy(
+                container = CouiTheme.colorScheme.accent.copy(alpha = 0.15f),
+                content = CouiTheme.colorScheme.accentOnSurface,
+            )
+        } else colors,
     ) {
-        if (leadingIcon != null) {
-            leadingIcon()
-            Spacer(Modifier.width(4.dp))
+        if (trailingIcon == null) {
+            CouiText(
+                text = label,
+                kind = CouiTextKind.Chip,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            // COUI Chip 只有前置图标槽，尾随箭头放进标签内容里：文字限宽省略，箭头始终留在右侧
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                CouiText(
+                    text = label,
+                    kind = CouiTextKind.Chip,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                CouiIcon(
+                    modifier = Modifier.size(16.dp),
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                )
+            }
         }
-        CouiText(
-            text = label,
-            kind = CouiTextKind.ItemValue,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
 /**
  * 建议标签：点一下就执行某个动作，本身不保持选中态。
  *
- * 底色始终是 container，和筛选标签区分开，避免用户以为它也是一组二选一的开关。
+ * 直接用 COUI Chip 渲染，底色取 Chip 的默认 container，和筛选标签区分开，
+ * 避免用户以为它也是一组二选一的开关。
  */
 @Composable
 internal fun CouiSuggestionChip(
@@ -79,17 +97,14 @@ internal fun CouiSuggestionChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val colors = CouiTheme.colorScheme
-    CouiChipSurface(
-        onClick = onClick,
+    Chip(
         modifier = modifier,
+        onClick = onClick,
         enabled = enabled,
-        background = colors.container,
     ) {
         CouiText(
             text = label,
-            kind = CouiTextKind.ItemValue,
-            color = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+            kind = CouiTextKind.Chip,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

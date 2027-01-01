@@ -1,53 +1,46 @@
 package com.luckyzyx.luckytool.ui.compose.components.style
 
-import android.view.WindowManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
+import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.dialog.CouiDialogDefaults
 import com.itos.coui.dialog.CouiDialogPlacement
 import com.itos.coui.dialog.InputDialog as CouiInputDialog
-import com.itos.coui.shape.CouiShape
+import com.itos.coui.menu.rememberCouiWindowBackdrop
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiTheme
+import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.ui.compose.components.DialogStyle
+import com.luckyzyx.luckytool.ui.compose.components.LocalDialogPresentation
+import com.luckyzyx.luckytool.ui.compose.components.MenuAnchor
 import com.luckyzyx.luckytool.ui.compose.components.coui.CouiAlertDialog
 import com.luckyzyx.luckytool.ui.compose.components.coui.CouiProgressDialog
 import com.luckyzyx.luckytool.ui.compose.components.coui.CouiTextField
 import com.luckyzyx.luckytool.ui.compose.components.rememberSyncedTextFieldState
-import kotlinx.coroutines.flow.first
 
 /** COUI 弹窗：按钮行由库按自身规范绘制，主操作是 Primary 样式 */
 internal object CouiDialogStyle : DialogStyle {
 
+    /**
+     * 弹出 COUI 确认弹窗：主操作走 Primary 动作，次级操作走默认动作样式。
+     *
+     * 只有取消时仍使用标准次按钮，`dismissible = false` 时吞掉返回键与外部点击。
+     */
     @Composable
     override fun Alert(
         onDismissRequest: () -> Unit,
@@ -62,62 +55,70 @@ internal object CouiDialogStyle : DialogStyle {
         secondaryEnabled: Boolean,
         dismissible: Boolean,
         bodyScrollable: Boolean,
+        confirmAnchor: MenuAnchor?,
+        childDialogs: (@Composable () -> Unit)?,
         content: (@Composable ColumnScope.() -> Unit)?,
     ) {
+        val confirmClick = onConfirm ?: onDismissRequest
         val confirmAction = confirmLabel?.let { label ->
             CouiDialogAction(
                 text = label,
-                onClick = onConfirm ?: onDismissRequest,
+                // 有菜单要按点击位置展开时经锚点转交点击：先把这次触点复制成菜单锚点再执行原动作
+                onClick = if (confirmAnchor != null) {
+                    { confirmAnchor.open(confirmClick) }
+                } else {
+                    confirmClick
+                },
                 enabled = confirmEnabled,
                 style = CouiDialogActionStyle.Primary,
-                // Primary 样式必须显式给按钮配色，构造时缺 colors 会直接抛异常
                 colors = CouiDialogDefaults.primaryActionColors(CouiTheme.colorScheme.accent),
             )
         }
         val dismissAction = secondaryLabel?.let { label ->
-            CouiDialogAction(text = label, onClick = onSecondary ?: onDismissRequest, enabled = secondaryEnabled)
+            secondaryAction(label, onSecondary ?: onDismissRequest, secondaryEnabled)
         }
-        if (confirmAction == null && dismissAction == null) {
-            // 确认位是 COUI 弹窗的必填项，画不出「零按钮」：改由裸 Dialog 承载一张配色卡片
-            ButtonlessCard(
-                onDismissRequest = { if (dismissible) onDismissRequest() },
-                modifier = modifier,
-                title = title,
-                message = message,
-                bodyScrollable = bodyScrollable,
-                content = content,
-            )
-            return
-        }
+        // 动作列表只有取消按钮，借用库必填的确认位，仍保留次按钮的颜色和回调。
+        val requiredConfirmAction = confirmAction ?: requireNotNull(dismissAction)
         CouiAlertDialog(
             // 库只在返回键/点击外部时回调 onDismissRequest，空实现即等于不可取消
             onDismissRequest = { if (dismissible) onDismissRequest() },
             modifier = modifier,
             title = title,
             message = message,
-            // 只剩一个次级操作时占住必填的确认位，用默认（次级）样式而不是主操作样式
-            confirmAction = confirmAction ?: dismissAction!!,
+            confirmAction = requiredConfirmAction,
             dismissAction = if (confirmAction == null) null else dismissAction,
-            // 库只给标题与正文加 24dp 内边距，content 槽是裸 ColumnScope：自定义内容自己补留白，
-            // 否则两条外观线共用外壳时 COUI 侧内容会贴着卡片边缘（material 的 text 槽自带 24dp）
+            menuAnchor = confirmAnchor,
+            childDialogs = childDialogs,
+            // 库的 content 槽不给任何留白：有标题或说明时正文跟在它们下面，与 24dp 的文字列对齐；
+            // 只有自定义正文时它就是整张卡片的正文，横向贴到按钮行外沿（16dp），上下补上卡片的正文留白，
+            // 否则内容会贴着卡片顶边、宽度又比按钮行窄一圈（material 的 text 槽自带 24dp）
             content = if (content == null) {
                 {}
             } else {
                 {
-                    Column(Modifier.padding(horizontal = CouiDialogDefaults.contentPadding)) {
+                    val standalone = title.isNullOrEmpty() && message.isNullOrEmpty()
+                    Column(
+                        Modifier.padding(
+                            start = if (standalone) CouiDialogDefaults.buttonEdgePadding else CouiDialogDefaults.contentPadding,
+                            top = if (standalone) CouiDialogDefaults.messageTopWithoutTitle else 0.dp,
+                            end = if (standalone) CouiDialogDefaults.buttonEdgePadding else CouiDialogDefaults.contentPadding,
+                            bottom = if (standalone) CouiDialogDefaults.messageBottom else 0.dp,
+                        )
+                    ) {
                         content()
                     }
                 }
             },
-            // bodyScrollable 在 COUI 线不参与：库的正文槽本来就不包滚动，滚动由正文自己决定
         )
     }
 
+    /** 加载中弹窗：转圈与说明文字由 COUI 进度弹窗绘制，不提供关闭入口。 */
     @Composable
     override fun Busy(title: String, modifier: Modifier, message: String) {
         CouiProgressDialog(title = title, modifier = modifier, message = message)
     }
 
+    /** 弹窗正文：按 COUI 搜索正文样式渲染，上下各留 16dp 空白。 */
     @Composable
     override fun BodyText(text: String, modifier: Modifier) {
         CouiText(
@@ -128,6 +129,11 @@ internal object CouiDialogStyle : DialogStyle {
         )
     }
 
+    /**
+     * 输入弹窗：单行走 COUI 自带的输入弹窗，多行改走 [MultilineInputDialog] 以支持换行输入。
+     *
+     * 单行时 `clearContentDescription` 必须非空，缺省退回通用「清除」文案。
+     */
     @Composable
     override fun Input(
         title: String,
@@ -161,28 +167,52 @@ internal object CouiDialogStyle : DialogStyle {
             return
         }
         // COUI 的输入弹窗固定单行，多行内容走 MultilineInputDialog
+        val backdrop = rememberCouiWindowBackdrop()
+        val presentation = LocalDialogPresentation.current
         CouiInputDialog(
-            value = TextFieldValue(value),
-            onValueChange = { onValueChange(it.text) },
-            onDismissRequest = onDismissRequest,
+            modifier = modifier.then(presentation.panel),
+            visible = presentation.visible,
+            state = rememberSyncedTextFieldState(value, onValueChange),
+            backdrop = backdrop,
+            material = if (backdrop != null && CouiDialogDefaults.isMaterialSupported()) {
+                CouiDialogDefaults.material(CouiTheme.isDark)
+            } else null,
+            onDismissRequest = { if (presentation.visible) onDismissRequest() },
             confirmAction = CouiDialogAction(
                 text = confirmLabel,
-                onClick = onConfirm,
+                onClick = { if (presentation.visible) onConfirm() },
                 style = CouiDialogActionStyle.Primary,
                 colors = CouiDialogDefaults.primaryActionColors(CouiTheme.colorScheme.accent),
             ),
-            // 库的清空键描述不接受 null，缺省给空串（清空键仍可用，只是没有朗读文本）
-            clearContentDescription = clearContentDescription.orEmpty(),
+            // 库要求清空键的无障碍描述非空，空串会直接抛 IllegalArgumentException；调用方没给时退回通用「清除」
+            clearContentDescription = clearContentDescription ?: stringResource(R.string.clear),
             title = title,
             message = message,
             placeholder = hint,
             dismissAction = dismissLabel?.let { label ->
-                CouiDialogAction(text = label, onClick = onDismissRequest)
+                secondaryAction(label, { if (presentation.visible) onDismissRequest() })
             },
             dark = CouiTheme.isDark,
             accent = CouiTheme.colorScheme.accent,
         )
     }
+}
+
+/** 先将标准次按钮的中性色叠在主题表面上，避免背景明暗改变取消按钮的底色。 */
+@Composable
+private fun secondaryAction(text: String, onClick: () -> Unit, enabled: Boolean = true): CouiDialogAction {
+    val colors = CouiButtonDefaults.secondaryColors()
+    val surface = CouiDialogDefaults.themeColors().surface
+    return CouiDialogAction(
+        text = text,
+        onClick = onClick,
+        enabled = enabled,
+        style = CouiDialogActionStyle.Secondary,
+        colors = colors.copy(
+            surface = colors.surface.compositeOver(surface),
+            disabledSurface = colors.disabledSurface.compositeOver(surface),
+        ),
+    )
 }
 
 /**
@@ -193,6 +223,11 @@ internal object CouiDialogStyle : DialogStyle {
  *
  * 编辑态存在 [rememberSyncedTextFieldState] 给出的 TextFieldState 里（光标与撤销栈都在其中），
  * 只用 [onValueChange] 把纯文本交回调用方；只有外部值变化时才回写输入层，输入过程中的重组不会挪走光标。
+ *
+ * 焦点与输入法：打开时由输入框的 autoFocus 等窗口获焦后请求焦点并拉起键盘，键盘避让沿用弹窗窗口的默认策略，
+ * 与其余 COUI 弹窗一致。不要从正文副作用里改写窗口的 softInputMode：窗口属性由 COUI 弹窗与 Compose Dialog 管，
+ * 正文每次重组再写一遍会让窗口随输入法反复收缩/恢复，正文滚动区跟着重新把输入框滚进来又夹回顶部，表现为对话框持续抽搐。
+ * 退场（visible = false）时收起键盘并清除焦点，避免键盘留在退场动画上。
  */
 @Composable
 private fun MultilineInputDialog(
@@ -209,23 +244,7 @@ private fun MultilineInputDialog(
     maxLines: Int,
 ) {
     val field = rememberSyncedTextFieldState(value, onValueChange)
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val windowInfo = LocalWindowInfo.current
-    // 弹窗是独立窗口：窗口拿到焦点前请求焦点不会接上输入法，所以先等窗口焦点，再请求焦点并显式拉起键盘
-    LaunchedEffect(Unit) {
-        snapshotFlow { windowInfo.isWindowFocused }.first { it }
-        if (focusRequester.requestFocus()) keyboard?.show()
-    }
-    // 多行输入框比键盘高：让弹窗窗口随输入法缩高，输入区才不会被键盘整个盖住；同时直接要求输入法弹出，
-    // 个别 ROM 上只 requestFocus 不会自动弹键盘
-    val view = LocalView.current
-    SideEffect {
-        (view.parent as? DialogWindowProvider)?.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE,
-        )
-    }
+    val visible = LocalDialogPresentation.current.visible
     CouiAlertDialog(
         onDismissRequest = onDismissRequest,
         confirmAction = CouiDialogAction(
@@ -237,11 +256,19 @@ private fun MultilineInputDialog(
         title = title,
         message = message,
         dismissAction = dismissLabel?.let { label ->
-            CouiDialogAction(text = label, onClick = onDismissRequest)
+            secondaryAction(label, onDismissRequest)
         },
         // 与库的输入弹窗一致从底部弹出，换行输入时视线不用上下跳
         placement = CouiDialogPlacement.Bottom,
         content = {
+            val focus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(visible) {
+                if (!visible) {
+                    keyboard?.hide()
+                    focus.clearFocus(force = true)
+                }
+            }
             CouiTextField(
                 state = field,
                 // 正文槽只给 message 留左右白，自定义内容自己补；底部留白对齐库输入框的 18dp
@@ -249,65 +276,13 @@ private fun MultilineInputDialog(
                     .fillMaxWidth()
                     .padding(horizontal = CouiDialogDefaults.contentPadding)
                     .padding(bottom = 18.dp),
-                fieldModifier = Modifier.focusRequester(focusRequester),
                 placeholder = hint,
                 singleLine = false,
                 maxLines = maxLines,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                autoFocus = visible,
+                readOnly = !visible,
             )
         },
     )
-}
-
-/**
- * 没有任何按钮的展示型弹层：一张 COUI 配色卡片，标题在上、正文在下，不留按钮区。
- *
- * COUI 弹窗的确认位必填，表达不了零按钮，所以这里自己画卡片。[onDismissRequest] 已经过
- * dismissible 判断。[bodyScrollable] 与普通弹窗同一含义：正文自带滚动时不要再套一层滚动。
- */
-@Composable
-private fun ButtonlessCard(
-    onDismissRequest: () -> Unit,
-    modifier: Modifier,
-    title: String?,
-    message: String?,
-    bodyScrollable: Boolean,
-    content: (@Composable ColumnScope.() -> Unit)?,
-) {
-    val scheme = CouiTheme.colorScheme
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
-            modifier = modifier
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth()
-                .clip(CouiShape(24.dp, 2f))
-                .background(scheme.container)
-                .padding(vertical = 24.dp),
-        ) {
-            if (title != null) {
-                CouiText(
-                    text = title,
-                    kind = CouiTextKind.ItemTitle,
-                    color = scheme.onSurface,
-                    modifier = Modifier.padding(horizontal = CouiDialogDefaults.contentPadding),
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (bodyScrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    // 与普通弹窗的正文槽一致：内容左右留白由卡片给，调用方不再补
-                    .padding(horizontal = CouiDialogDefaults.contentPadding),
-            ) {
-                if (message != null) {
-                    CouiText(text = message, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant)
-                }
-                content?.invoke(this)
-            }
-        }
-    }
 }

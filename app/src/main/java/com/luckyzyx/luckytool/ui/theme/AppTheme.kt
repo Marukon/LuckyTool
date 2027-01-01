@@ -24,8 +24,10 @@ import androidx.core.view.WindowCompat
 import com.luckyzyx.luckytool.ui.shell.LocalEnableBlur
 import com.luckyzyx.luckytool.ui.shell.LocalEnableFloatingBottomBar
 import com.luckyzyx.luckytool.ui.shell.LocalFloatingBottomBarStyle
+import com.luckyzyx.luckytool.ui.shell.LocalShowBottomBarLabels
 import com.luckyzyx.luckytool.ui.shell.LocalCategoryBadgeColors
 import com.luckyzyx.luckytool.ui.shell.LocalEnableNavigationBadge
+import com.luckyzyx.luckytool.ui.shell.PageScaleDefault
 import com.luckyzyx.luckytool.ui.shell.ShellSettingsController
 
 /** 关闭动态取色、且未选自定义主题色时的种子色：M3 基线紫，与 light/darkColorScheme() 的默认种子色一致。 */
@@ -44,8 +46,11 @@ fun rememberSeedColor(
     val dynamicAvailable = appSettings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     return remember(context, appSettings.keyColor, dynamicAvailable, isDark) {
         when {
+            // 动态取色开启且系统支持时优先走壁纸取色，自定义主题色不参与
             dynamicAvailable -> Color.Unspecified
+            // 已选自定义主题色
             appSettings.keyColor != 0 -> Color(appSettings.keyColor)
+            // 都未指定时回落 M3 基线种子色
             else -> DefaultSeedColor
         }
     }
@@ -60,14 +65,14 @@ fun ColorMode.resolveDarkTheme(): Boolean = when {
 }
 
 /**
- * LuckyTool 统一 Compose 主题：Material 3 Expressive（material3 1.5.0-alpha29，
- * Google 官方 Expressive 线；1.4.0 稳定版不含公开 Expressive API，故按用户确认选 alpha29）。
+ * LuckyTool 统一 Compose 主题：Material 3 Expressive（material3 1.5.0）。
+ * Expressive 公开入口（MaterialExpressiveTheme / MotionScheme）在 1.4.0 中为 internal，需 1.5.0 才可直接使用。
  *
  * 取色管线（material-kolor 5.0.1）：
  * - dynamicColor 开启且 Android 12+ 时以系统 primary 为种子动态取色；
  * - 否则使用自定义主题色（key_color）或默认种子色（0xFF6750A4）；
  * - palette_style / color_spec 偏好控制取色风格与色彩规格，SPEC_2025 在不支持的风格上回退 SPEC_2021；
- * - AMOLED 模式（ColorMode.DARK_AMOLED）下所有背景槽位纯黑；
+ * - 深色纯黑开关（dark_theme_amoled）在深色下把所有背景槽位改成纯黑；
  * - 主题切换时全色板弹性动画过渡，并同步系统栏前景色。
  */
 @Composable
@@ -82,7 +87,7 @@ fun MaterialAppTheme(
     val colorScheme = rememberAppColorScheme(
         seedColor = seedColor,
         isDark = darkTheme,
-        isAmoled = colorMode.isAmoled,
+        isAmoled = appSettings.amoled && darkTheme,
         style = appSettings.paletteStyle,
         specVersion = appSettings.colorSpec,
     )
@@ -95,7 +100,7 @@ fun MaterialAppTheme(
         LocalColorMode provides colorMode,
         LocalAppColorScheme provides animatedColorScheme,
     ) {
-        // material3 1.5.0-alpha29：Expressive 公开入口（1.4.0 稳定版中该 API 为 internal 不可用）
+        // material3 1.5.0：Expressive 公开入口（1.4.0 中该 API 为 internal 不可用）
         MaterialExpressiveTheme(
             colorScheme = animatedColorScheme,
             motionScheme = MotionScheme.expressive(),
@@ -125,7 +130,7 @@ fun AppTheme(
 ) {
     // 切换 ui_mode 时两条外观线位于不同的组合位置：直接切换会销毁重建整棵内容子树
     //（导航宿主、返回栈和页面状态全部丢失，观感等同重启应用）。
-    // movableContentOf 把同一份内容在两条外观线之间「搬移」：槽表（状态）随内容走，只有主题被替换。
+    // 两条外观线和 COUI 内部两种取色路径共用这份可移动内容，保留返回栈和页面状态。
     // content 通过 rememberUpdatedState 间接化，避免把首次组合的 lambda 实例永久固化。
     val currentContent = rememberUpdatedState(content)
     val movableContent = remember { movableContentOf { currentContent.value() } }
@@ -135,7 +140,9 @@ fun AppTheme(
     }
 }
 
-/** 深色切换时同步状态栏 / 导航栏前景色 */
+/**
+ * 深色切换时同步状态栏 / 导航栏前景色；仅在宿主为 Activity 时生效，编辑预览模式下跳过。
+ */
 @Composable
 internal fun themeWindowAppearance(darkTheme: Boolean) {
     val view = LocalView.current
@@ -159,7 +166,7 @@ internal fun themeWindowAppearance(darkTheme: Boolean) {
  * `ThemeUtils.initTheme(context)` 同步平台 DayNight 主题（AppCompat 在明暗实际变化时
  * 会重建 Activity），否则矢量图的 `?attr/colorControlNormal` 仍按旧明暗解析而不可见。
  *
- * 界面缩放（page_scale）：覆盖 [LocalDensity]，只缩放 density，fontScale 原样透传。
+ * 界面缩放（page_scale）：100% 沿用系统 [LocalDensity]，其他比例只缩放 density，保留系统 fontScale。
  */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
@@ -172,7 +179,8 @@ fun AppTheme(content: @Composable () -> Unit) {
 
     val systemDensity = LocalDensity.current
     val density = remember(systemDensity, shellSettings.pageScale) {
-        Density(systemDensity.density * shellSettings.pageScale, systemDensity.fontScale)
+        if (shellSettings.pageScale == PageScaleDefault) systemDensity
+        else Density(systemDensity.density * shellSettings.pageScale, systemDensity.fontScale)
     }
 
     CompositionLocalProvider(
@@ -182,6 +190,7 @@ fun AppTheme(content: @Composable () -> Unit) {
         LocalEnableBlur provides shellSettings.enableBlur,
         LocalEnableFloatingBottomBar provides shellSettings.enableFloatingBottomBar,
         LocalFloatingBottomBarStyle provides shellSettings.floatingBottomBarStyle,
+        LocalShowBottomBarLabels provides shellSettings.showBottomBarLabels,
         // 多彩分类徽标只属于 COUI 线：Material 线始终是主题色的单色徽标，偏好只在 COUI 线生效
         LocalCategoryBadgeColors provides
             (uiMode == UiMode.Coui && shellSettings.categoryBadgeColors),

@@ -6,11 +6,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.collection.ArrayMap
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -20,6 +22,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -31,8 +35,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.highcapable.kavaref.extension.classOf
+import com.itos.coui.button.Button as CouiButton
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.icon.Icon as CouiIcon
 import com.luckyzyx.luckytool.ITileServiceController
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.service.AdbService
@@ -42,16 +50,18 @@ import com.luckyzyx.luckytool.ui.compose.components.ActionListDialog
 import com.luckyzyx.luckytool.ui.compose.components.AdbDebugDialog
 import com.luckyzyx.luckytool.ui.compose.components.AppPickerDialog
 import com.luckyzyx.luckytool.ui.compose.components.ChoiceItem
+import com.luckyzyx.luckytool.ui.compose.components.DialogHost
 import com.luckyzyx.luckytool.ui.compose.components.LocalPageTopInset
 import com.luckyzyx.luckytool.ui.compose.components.MainPageActivationEffect
 import com.luckyzyx.luckytool.ui.compose.components.MultiChoiceDialog
 import com.luckyzyx.luckytool.ui.compose.components.OtherTopBarActions
 import com.luckyzyx.luckytool.ui.compose.components.PageScaffold
 import com.luckyzyx.luckytool.ui.compose.components.PrefIcon
-import com.luckyzyx.luckytool.ui.compose.components.PrefIconButton
 import com.luckyzyx.luckytool.ui.compose.components.PrefRowChevron
 import com.luckyzyx.luckytool.ui.compose.components.PageScreen
 import com.luckyzyx.luckytool.ui.compose.components.SingleChoiceDialog
+import com.luckyzyx.luckytool.ui.theme.LocalUiMode
+import com.luckyzyx.luckytool.ui.theme.UiMode
 import com.luckyzyx.luckytool.utils.A13
 import com.luckyzyx.luckytool.utils.GlobalKeyValue.keyTouchSamplingRateLevel
 import com.luckyzyx.luckytool.utils.OtherPrefs
@@ -78,14 +88,14 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
     // 使用存活控制器作为恢复种子；分页保留本页状态，切换标签不重新加载。
     var tileController by remember { mutableStateOf(TilesService.getCachedController()) }
     var adbController by remember { mutableStateOf(AdbService.getCachedController()) }
-    var showOptimizePicker by remember { mutableStateOf(false) }
+    val showOptimizePicker = remember { mutableStateOf(false) }
     var optimizeScopes by remember { mutableStateOf<ArrayMap<String, CharSequence>?>(null) }
     var showTileDialog by remember { mutableStateOf(false) }
     var showShortcutDialog by remember { mutableStateOf(false) }
     var showTouchDialog by remember { mutableStateOf(false) }
     var showAdbDialog by remember { mutableStateOf(false) }
 
-    // 预组合不绑定服务，首次进入及当前页恢复前台时刷新控制器。
+    /** 刷新磁贴与远程 ADB 两个服务控制器；预组合时不绑定服务，仅由激活效果在首次进入或恢复前台时触发。 */
     fun loadControllers() {
         TilesService.get(activity) { tileController = it }
         AdbService.get(activity) { adbController = it }
@@ -95,7 +105,7 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
     PageScaffold(
         title = stringResource(R.string.nav_other),
         actions = {
-            OtherTopBarActions(onOptimize = { showOptimizePicker = true })
+            OtherTopBarActions(onOptimize = { showOptimizePicker.value = true })
         },
     ) { padding ->
         // 顶栏高度经 LocalPageTopInset 放进列表 contentPadding：视口铺满整屏，
@@ -143,7 +153,7 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
                             leading = {
                                 PrefIcon(
                                     Icons.AutoMirrored.Rounded.OpenInNew,
-                                    painter = painterResource(LucideR.drawable.lucide_ic_square_arrow_out_up_right)
+                                    couiIcon = R.drawable.item_square_arrow_up_right_exit_filled
                                 )
                             },
                             value = "",
@@ -159,7 +169,7 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
                                 leading = {
                                     PrefIcon(
                                         Icons.Rounded.GridView,
-                                        painter = painterResource(LucideR.drawable.lucide_ic_layout_grid)
+                                        couiIcon = R.drawable.nav_layout_grid_filled
                                     )
                                 },
                                 onClick = {
@@ -174,7 +184,7 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
                             leading = {
                                 PrefIcon(
                                     Icons.AutoMirrored.Rounded.AddToHomeScreen,
-                                    painter = painterResource(LucideR.drawable.lucide_ic_square_plus)
+                                    couiIcon = R.drawable.item_square_plus_filled
                                 )
                             },
                             onClick = { showShortcutDialog = true },
@@ -185,7 +195,7 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
                             leading = {
                                 PrefIcon(
                                     Icons.Rounded.Speed,
-                                    painter = painterResource(LucideR.drawable.lucide_ic_gauge)
+                                    couiIcon = R.drawable.item_circle_gauge_filled
                                 )
                             },
                             value = "",
@@ -203,7 +213,7 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
                             leading = {
                                 PrefIcon(
                                     Icons.Rounded.TouchApp,
-                                    painter = painterResource(LucideR.drawable.lucide_ic_hand)
+                                    couiIcon = R.drawable.item_hand_filled
                                 )
                             },
                             itemKey = "other_touch",
@@ -216,7 +226,7 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
                             leading = {
                                 PrefIcon(
                                     Icons.Rounded.Adb,
-                                    painter = painterResource(LucideR.drawable.lucide_ic_terminal)
+                                    couiIcon = R.drawable.item_square_terminal_filled
                                 )
                             },
                             itemKey = "other_adb",
@@ -232,41 +242,46 @@ fun OtherPage(activity: MainActivity, isCurrentPage: Boolean = true) {
 
     if (!isCurrentPage) return
 
-    if (showOptimizePicker) {
-        AppPickerDialog(
-            title = "优化App",
-            multiMode = true,
-            showSystemApps = true,
-            onDismiss = { showOptimizePicker = false },
-            onConfirm = { list ->
-                showOptimizePicker = false
-                optimizeScopes = RestartMenuUtils.buildScopeMaps(
-                    context, list.map { it.packageName }.toTypedArray()
-                )
-            },
-        )
-    }
-    optimizeScopes?.let { scopes ->
+    AppPickerDialog(
+        title = stringResource(R.string.action_optimize_apps),
+        multiMode = true,
+        showSystemApps = true,
+        sheetVisible = showOptimizePicker,
+        onDismiss = { showOptimizePicker.value = false },
+        onConfirm = { list ->
+            optimizeScopes = RestartMenuUtils.buildScopeMaps(
+                context, list.map { it.packageName }.toTypedArray()
+            )
+        },
+    )
+    DialogHost(request = optimizeScopes) { scopes ->
         RestartMenuUtils.OptimizeDexDialog(context, scopes, confirmFirst = false) {
             optimizeScopes = null
         }
     }
 
-    if (showTileDialog) {
+    DialogHost(visible = showTileDialog) {
         TileListDialog(context) { showTileDialog = false }
     }
-    if (showShortcutDialog) {
+    DialogHost(visible = showShortcutDialog) {
         ShortcutDialog(context) { showShortcutDialog = false }
     }
-    if (showTouchDialog && tileController?.checkTouchMode() == true) {
-        TouchSamplingRateDialog(settings, tileController) { showTouchDialog = false }
+    DialogHost(request = tileController?.takeIf { showTouchDialog && it.checkTouchMode() }) { controller ->
+        TouchSamplingRateDialog(settings, controller) { showTouchDialog = false }
     }
-    if (showAdbDialog && adbController != null) {
-        AdbDebugDialog(otherPrefs, adbController) { showAdbDialog = false }
+    DialogHost(request = adbController?.takeIf { showAdbDialog }) { controller ->
+        AdbDebugDialog(otherPrefs, controller) { showAdbDialog = false }
     }
 }
 
-/** 模块内置磁贴列表：枚举带 BIND_QUICK_SETTINGS_TILE 权限的服务，选中项请求添加到控制中心 */
+/**
+ * 磁贴列表弹窗：枚举声明了 BIND_QUICK_SETTINGS_TILE 权限的服务，选中后请求添加到控制中心。
+ *
+ * 添加结果通过回调的结果码提示失败、重复或成功；选中任意一项后都会关闭弹窗。
+ *
+ * @param context 用于读取包服务信息与系统 StatusBarManager
+ * @param onDismiss 关闭弹窗
+ */
 @SuppressLint("NewApi")
 @Composable
 private fun TileListDialog(context: Context, onDismiss: () -> Unit) {
@@ -298,6 +313,7 @@ private fun TileListDialog(context: Context, onDismiss: () -> Unit) {
         items = items,
         onDismiss = onDismiss,
         onSelect = { item ->
+            // 列表 key 是服务类名，按 key 找回服务信息后才能请求添加
             val serviceInfo = tileInfos.firstOrNull { it.name == item.key }
             if (serviceInfo != null) {
                 val icon = serviceInfo.loadIcon(context.packageManager)
@@ -324,7 +340,14 @@ private fun TileListDialog(context: Context, onDismiss: () -> Unit) {
     )
 }
 
-/** 模块快捷方式：多选启用 + Pin 到桌面 */
+/**
+ * 模块快捷方式弹窗：列出内置快捷方式并多选启用，确认时把勾选状态逐项写回。
+ *
+ * 设备支持请求固定快捷方式时，每行尾部额外提供 Pin 按钮，只固定被点的那一项。
+ *
+ * @param context 用于创建快捷方式工具类与唤起固定请求
+ * @param onDismiss 关闭弹窗
+ */
 @Composable
 private fun ShortcutDialog(context: Context, onDismiss: () -> Unit) {
     val shortcutUtils = remember { ShortcutUtils(context) }
@@ -335,25 +358,16 @@ private fun ShortcutDialog(context: Context, onDismiss: () -> Unit) {
     val items = remember(beans) {
         beans.map { bean -> ChoiceItem(key = bean.key, title = bean.label) }
     }
-    val pinContentDescription = stringResource(R.string.pin_shortcut)
     // Pin 改为行尾自定义动作：固定被点的那一项，不再用当前勾选反推
     val pinAction: (@Composable (ChoiceItem) -> Unit)? = if (
         shortcutUtils.shortcutManager.isRequestPinShortcutSupported
     ) {
         { item ->
-            val onClick: () -> Unit = {
+            ShortcutPinButton {
                 beans.firstOrNull { it.key == item.key }?.let { bean ->
                     shortcutUtils.requestPinShortcut(bean.toShortcutInfo(context))
                 }
             }
-            // 行尾动作在多选列表里：按钮形态（圆形点击面 / M3 图标按钮）与图标集由外观线给，
-            // 描述挂在点击面上，图标自身不再重复声明，避免读屏播报两次。
-            PrefIconButton(
-                onClick = onClick,
-                contentDescription = pinContentDescription,
-                icon = Icons.Rounded.PushPin,
-                painter = painterResource(LucideR.drawable.lucide_ic_pin),
-            )
         }
     } else null
     MultiChoiceDialog(
@@ -371,7 +385,39 @@ private fun ShortcutDialog(context: Context, onDismiss: () -> Unit) {
     )
 }
 
-/** 触摸采样率档位：120~720 单选，确认后写 prefs 并同步给磁贴 */
+@Composable
+internal fun ShortcutPinButton(onClick: () -> Unit) {
+    val label = stringResource(R.string.pin_shortcut)
+    if (LocalUiMode.current == UiMode.Coui) {
+        // 和弹窗的取消操作共用次按钮配色，图钉继承内容色。
+        CouiButton(
+            modifier = Modifier.size(40.dp),
+            onClick = onClick,
+            style = CouiButtonStyle.Secondary,
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            CouiIcon(
+                painter = painterResource(LucideR.drawable.lucide_ic_pin),
+                contentDescription = label,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    } else {
+        FilledTonalIconButton(onClick = onClick) {
+            Icon(Icons.Rounded.PushPin, label, Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
+ * 触摸采样率档位弹窗：在 120~720 七档中单选，确认后写入偏好并同步给磁贴控制器。
+ *
+ * 偏好里存的是档位值（或历史值 "0"）；当前值不在七档内时初始不选中。
+ *
+ * @param settings 触控偏好存储
+ * @param controller 磁贴服务控制器；为 null 时只落盘不推送
+ * @param onDismiss 关闭弹窗
+ */
 @Composable
 private fun TouchSamplingRateDialog(
     settings: PrefState,
@@ -379,6 +425,7 @@ private fun TouchSamplingRateDialog(
     onDismiss: () -> Unit,
 ) {
     val touchs = remember { arrayOf("120", "180", "240", "360", "480", "600", "720") }
+    // 偏好可能是档位值或历史 "0"，取不到档位时保持未选中
     val initialIndex = remember {
         touchs.indexOf(settings.getString(keyTouchSamplingRateLevel, "240"))
     }

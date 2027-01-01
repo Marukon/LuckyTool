@@ -3,25 +3,31 @@ package com.luckyzyx.luckytool.ui.compose.components.style
 import com.luckyzyx.luckytool.ui.compose.components.IconBadgeColors
 import com.luckyzyx.luckytool.ui.compose.components.NoteTone
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,16 +107,19 @@ internal object MaterialPrefStyle : PrefStyle {
     private fun groupBodyStyle(): TextStyle =
         MaterialTheme.typography.bodySmall.copy(letterSpacing = 0.sp)
 
+    /** 行标题：使用 Material 默认文本样式，按调用方限制行数与溢出。 */
     @Composable
     override fun Title(text: String, enabled: Boolean, maxLines: Int, overflow: TextOverflow) {
         Text(text, maxLines = maxLines, overflow = overflow)
     }
 
+    /** 行说明：用 Material 默认文本样式，具体颜色与字号由所在行控件决定。 */
     @Composable
     override fun Summary(text: String, enabled: Boolean, maxLines: Int, overflow: TextOverflow) {
         Text(text, maxLines = maxLines, overflow = overflow)
     }
 
+    /** 行右侧当前值：bodyMedium 配主题主色。 */
     @Composable
     override fun Value(text: String, enabled: Boolean) {
         Text(
@@ -120,6 +129,7 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 可点击行的尾部箭头：自动镜像的向右箭头，用次要内容色。 */
     @Composable
     override fun Chevron() {
         Icon(
@@ -129,17 +139,17 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** Material 的行图标只使用自身的矢量资源和默认尺寸。 */
     @Composable
-    override fun Icon(icon: ImageVector?, painter: Painter?) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+    override fun Icon(icon: ImageVector, @DrawableRes couiIcon: Int?, isLeading: Boolean) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+        )
     }
 
+    /** 说明/错误提示：Summary 用次要内容色，Error 用主题 error 色；对齐缺省起始。 */
     @Composable
     override fun Note(text: String, modifier: Modifier, textAlign: TextAlign?, tone: NoteTone) {
         Text(
@@ -154,6 +164,7 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 等宽文本：bodyMedium 换成等宽字体，用于展示需要对齐的字符串。 */
     @Composable
     override fun MonoText(text: String, modifier: Modifier) {
         Text(
@@ -163,6 +174,7 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 单选/复选指示器：图形本身不吃点击，整行点击由所在行接管。 */
     @Composable
     override fun ChoiceIndicator(radio: Boolean, checked: Boolean, enabled: Boolean) {
         // 指示图形自己不吃点击：整行的点击由所在行给，避免两个手势互相抢
@@ -173,6 +185,11 @@ internal object MaterialPrefStyle : PrefStyle {
         }
     }
 
+    /**
+     * 滑条设置行：卡片内标题与当前值一行，说明与滑条在下方。
+     *
+     * 拖动中只更新滑条状态，外部值变化靠 [LaunchedEffect] 同步；松手时吸附到步进并只提交一次。
+     */
     @Composable
     override fun SliderRow(
         title: String,
@@ -236,16 +253,19 @@ internal object MaterialPrefStyle : PrefStyle {
         }
     }
 
+    /** 主操作按钮：委托 M3 Button。 */
     @Composable
     override fun Button(text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean) {
         Button(onClick = onClick, modifier = modifier, enabled = enabled) { Text(text) }
     }
 
+    /** 次级文本按钮：委托 M3 TextButton。 */
     @Composable
     override fun TextButton(text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean) {
         TextButton(onClick = onClick, modifier = modifier, enabled = enabled) { Text(text) }
     }
 
+    /** 图标按钮：danger 用 error 色否则次要色；优先矢量图标，painter 作为后备。 */
     @Composable
     override fun IconButton(
         onClick: () -> Unit,
@@ -267,6 +287,7 @@ internal object MaterialPrefStyle : PrefStyle {
         }
     }
 
+    /** 设置分组：可选标题/说明走 [CategoryHeader]，条目放进 [MaterialPreferenceGroup]，底部可选 footer。 */
     @Composable
     override fun Section(
         rows: List<PrefCardRow>,
@@ -285,6 +306,7 @@ internal object MaterialPrefStyle : PrefStyle {
         }
     }
 
+    /** 分组标题：12sp Medium 与次要色，说明紧随其后；左右缩进为 materialInset 再叠 [CategoryTextRowInset]。 */
     @Composable
     override fun CategoryHeader(title: String, summary: String?, materialInset: Dp) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -313,6 +335,7 @@ internal object MaterialPrefStyle : PrefStyle {
         }
     }
 
+    /** 分组底部说明：12sp 次要色，缩进与分类标题对齐，上下留 4/8dp。 */
     @Composable
     override fun GroupFooter(text: String) {
         Text(
@@ -325,6 +348,7 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 行外缩：material 列表行不自带水平内边距，这里补 16dp 并撑满宽度。 */
     @Composable
     override fun RowInset(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
         // material 列表行不自带水平内缩，分组之外的槽位必须自己补
@@ -336,6 +360,7 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 单条卡片：放进单条目的 [AppItem] 容器并渲染一行 [PrefRow]。 */
     @Composable
     override fun Card(
         title: String,
@@ -359,6 +384,7 @@ internal object MaterialPrefStyle : PrefStyle {
         }
     }
 
+    /** 单条开关卡片：单条目 [AppItem] 容器内渲染 [PrefSwitchRow]。 */
     @Composable
     override fun SwitchCard(
         title: String,
@@ -380,6 +406,7 @@ internal object MaterialPrefStyle : PrefStyle {
         }
     }
 
+    /** 文本输入框：委托 M3 OutlinedTextField，enabled/readOnly/报错/图标等参数原样透传。 */
     @Composable
     override fun TextField(
         value: String,
@@ -395,6 +422,7 @@ internal object MaterialPrefStyle : PrefStyle {
         isError: Boolean,
         keyboardOptions: KeyboardOptions,
         textStyle: TextStyle?,
+        contentPadding: PaddingValues?,
     ) {
         OutlinedTextField(
             value = value,
@@ -413,12 +441,14 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 高亮容器底色：active 时过渡到 primaryContainer，否则透明。 */
     @Composable
     override fun highlightContainer(active: Boolean): Color {
         val target = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
         return animateColorAsState(target, label = "prefHighlight").value
     }
 
+    /** 图标徽标配色：material 线忽略 colorful，固定用 secondaryContainer/onSecondaryContainer。 */
     @Composable
     override fun iconBadgeColors(colorful: Boolean, color: Color?): IconBadgeColors {
         // 多彩徽标只在 COUI 线出现，material 线忽略 colorful，底色与前景都取主题色的容器色对
@@ -428,6 +458,7 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 顶部分段标签：SecondaryTabRow 配下划线指示器，选中索引由调用方管理。 */
     @Composable
     override fun Tabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
         SecondaryTabRow(
@@ -451,6 +482,7 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 可选中筛选标签：委托 M3 FilterChip，[trailingIcon] 用芯片的尾随图标槽显示。 */
     @Composable
     override fun FilterChip(
         label: String,
@@ -458,16 +490,28 @@ internal object MaterialPrefStyle : PrefStyle {
         onClick: () -> Unit,
         modifier: Modifier,
         enabled: Boolean,
+        trailingIcon: ImageVector?,
     ) {
+        val icon: (@Composable () -> Unit)? = trailingIcon?.let { vector ->
+            {
+                Icon(
+                    imageVector = vector,
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                )
+            }
+        }
         FilterChip(
             selected = selected,
             onClick = onClick,
             label = { Text(label) },
             modifier = modifier,
             enabled = enabled,
+            trailingIcon = icon,
         )
     }
 
+    /** 轻量建议标签：委托 M3 SuggestionChip，标签固定单行 labelMedium。 */
     @Composable
     override fun SuggestionChip(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean) {
         SuggestionChip(
@@ -480,13 +524,16 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 页面内容容器：套 [MaterialItemContainer]，保留 material 卡片的容器外观。 */
     @Composable
     override fun Container(modifier: Modifier, content: @Composable () -> Unit) {
         MaterialItemContainer(modifier = modifier) { content() }
     }
 
+    /** 页面容器外缩：material 线由 [PageInset] 提供统一页边距。 */
     override fun containerInset(): Modifier = Modifier.pageInset()
 
+    /** 圆形进度指示器：颜色缺省取当前内容色。 */
     @Composable
     override fun Progress(modifier: Modifier, color: Color?) {
         CircularProgressIndicator(
@@ -495,16 +542,23 @@ internal object MaterialPrefStyle : PrefStyle {
         )
     }
 
+    /** 分隔线：委托 M3 HorizontalDivider，内缩由调用方 modifier 控制。 */
     @Composable
     override fun Divider(modifier: Modifier) {
         HorizontalDivider(modifier = modifier)
     }
 
+    /** 开关：委托 M3 Switch，状态与切换回调由调用方持有。 */
     @Composable
     override fun Switch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier, enabled: Boolean) {
         MaterialSwitch(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled)
     }
 
+    /**
+     * 底部弹层：可见时用 ModalBottomSheet 展示标题与内容。
+     *
+     * 全屏时跳过半屏停靠点并撑满高度，正文自行滚动。
+     */
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     override fun Sheet(
@@ -514,9 +568,9 @@ internal object MaterialPrefStyle : PrefStyle {
         closeLabel: String?,
         doneLabel: String?,
         fullScreen: Boolean,
+        showDragHandle: Boolean,
         content: @Composable ColumnScope.() -> Unit,
     ) {
-        // closeLabel / doneLabel 是 COUI 顶栏的按钮，这里靠遮罩与返回键关闭
         if (!visible.value) return
         // 跳过半屏停靠点：打开就是整块展开，不会先停在半屏等用户往上拖
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = fullScreen)
@@ -524,6 +578,7 @@ internal object MaterialPrefStyle : PrefStyle {
             onDismissRequest = { visible.value = false },
             modifier = modifier,
             sheetState = sheetState,
+            dragHandle = if (showDragHandle) { { BottomSheetDefaults.DragHandle() } } else null,
         ) {
             Column(
                 Modifier
@@ -533,7 +588,19 @@ internal object MaterialPrefStyle : PrefStyle {
                     .pageInset()
                     .padding(bottom = 24.dp)
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    // 隐藏拖拽条时，保留一个能直接点击和被读屏识别的关闭入口。
+                    if (!showDragHandle && closeLabel != null) {
+                        IconButton(onClick = { visible.value = false }) {
+                            Icon(imageVector = Icons.Rounded.Close, contentDescription = closeLabel)
+                        }
+                    }
+                }
                 content()
             }
         }

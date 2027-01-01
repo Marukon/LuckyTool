@@ -1,7 +1,8 @@
 package org.lsposed.corepatch.hook
 
-import com.highcapable.yukihookapi.extension.kavaref.toClass
 import org.lsposed.corepatch.Config
+import org.lsposed.corepatch.XposedHelper.hookBefore
+import org.lsposed.corepatch.XposedHelper.hostClassLoader
 
 object NtConfigListServiceImplHook : BaseHook() {
     override val name = "NtConfigListServiceImplHook"
@@ -9,23 +10,19 @@ object NtConfigListServiceImplHook : BaseHook() {
     override fun hook() {
         // TODO: Check is Nothing Phone
         val ntConfigListServiceImplClazz = try {
-            "com.nothing.server.ex.NtConfigListServiceImpl".toClass()
+            hostClassLoader.loadClass("com.nothing.server.ex.NtConfigListServiceImpl")
         } catch (e: ClassNotFoundException) {
             return
         }
         val isInstallingAppForbiddenMethod =
             ntConfigListServiceImplClazz.declaredMethods.first { m -> m.name == "isInstallingAppForbidden" }
-        isInstallingAppForbiddenMethod.hook {
-            before {
-                if (Config.isBypassBlockEnabled()) result = false
-            }
+        hookBefore(isInstallingAppForbiddenMethod) { callback ->
+            if (Config.isBypassBlockEnabled()) callback.returnAndSkip(false)
         }
         val isStartingAppForbiddenMethod =
             ntConfigListServiceImplClazz.declaredMethods.first { m -> m.name == "isStartingAppForbidden" }
-        isStartingAppForbiddenMethod.hook {
-            before {
-                if (Config.isBypassBlockEnabled()) result = false
-            }
+        hookBefore(isStartingAppForbiddenMethod) { callback ->
+            if (Config.isBypassBlockEnabled()) callback.returnAndSkip(false)
         }
     }
 }

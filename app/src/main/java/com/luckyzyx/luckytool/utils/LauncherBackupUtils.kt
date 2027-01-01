@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.media.MediaScannerConnection
 import android.os.Environment
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import com.luckyzyx.luckytool.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -89,11 +90,16 @@ object LauncherBackupUtils {
     /** app → hook 的指令 pref 键 */
     const val KEY_COMMAND = "launcher_backup_command"
 
+    /** 指令动作：备份 */
     const val ACTION_BACKUP = "backup"
+
+    /** 指令动作：恢复 */
     const val ACTION_RESTORE = "restore"
 
+    /** 允许下发的全部指令动作白名单，解析到白名单外的动作一律丢弃 */
     val ACTIONS = listOf(ACTION_BACKUP, ACTION_RESTORE)
 
+    /** 快照文件名中的时间戳格式：年月日_时分秒 */
     private const val TIME_FORMAT = "yyyyMMdd_HHmmss"
 
     // ---------------- 快照命名 ----------------
@@ -142,9 +148,11 @@ object LauncherBackupUtils {
     fun buildBackupCommand(uri: String, tag: LauncherSnapshotTag, token: String = newToken()): String =
         ACTION_BACKUP + "|" + uri + "|" + tag.id + "|" + token
 
+    /** 生成恢复指令 restore|<uri>|<token>；token 默认每次新生成，用于 hook 侧去重。 */
     fun buildRestoreCommand(uri: String, token: String = newToken()): String =
         ACTION_RESTORE + "|" + uri + "|" + token
 
+    /** 生成一次性的指令去重标记：毫秒时间戳加 8 位随机串。 */
     fun newToken(): String = System.currentTimeMillis().toString() + "-" + UUID.randomUUID().toString().take(8)
 
     /** 解析指令；action 必须在白名单内，URI 与 token 都不能为空，否则返回 null（hook 侧一律忽略） */
@@ -314,8 +322,9 @@ object LauncherBackupUtils {
      * 返回 null 表示通过；否则返回 [LauncherTaskError.INVALID_FILE]（导入时据此删掉刚复制的文件）。
      */
     fun validateContainer(entries: Map<String, String>?): LauncherTaskError? {
-        if (missingEntries(entries).isNotEmpty()) return LauncherTaskError.INVALID_FILE
-        return if (parseContainer(entries!!) == null) LauncherTaskError.INVALID_FILE else null
+        //条目表缺失与条目缺内容同样按无效文件处理，这里显式判空，避免对可空值做非空断言
+        if (entries == null || missingEntries(entries).isNotEmpty()) return LauncherTaskError.INVALID_FILE
+        return if (parseContainer(entries) == null) LauncherTaskError.INVALID_FILE else null
     }
 
     /** 从文本流校验（导入时用）：读不出来 / 格式不对都算无效文件 */
@@ -418,7 +427,11 @@ object LauncherBackupUtils {
     }
 }
 
-/** 等待桌面进程时的下发进度：界面据此显示「第 attempt/total 次」的分阶段提示 */
+/**
+ * 等待桌面进程时的下发进度：界面据此显示「第 attempt/total 次」的分阶段提示。
+ * @property attempt 当前是第几次下发（从 1 开始）
+ * @property total 总下发次数上限
+ */
 data class LauncherBackupHint(val attempt: Int, val total: Int)
 
 /**
@@ -436,21 +449,25 @@ object LauncherBackupTransfer {
     /** 下发次数上限：桌面进程重启后要等它起来，5s × 6 = 30s 总窗口 */
     const val DISPATCH_ATTEMPTS = 6
 
-    /** 单次下发内轮询文件长度的间隔 */
-    private const val POLL_INTERVAL_MS = 250L
+    /** 单次下发内轮询文件长度的间隔（收紧轮询间隔，缩短写完到界面响应之间的等待） */
+    private const val POLL_INTERVAL_MS = 100L
 
-    /** 连续两次长度相同才算写完（zip 尾部与中央目录比头部晚落盘） */
-    private const val STABLE_ROUNDS = 2
+    /** 文件长度保持不变达到该时长才算写完（zip 尾部与中央目录比头部晚落盘，写盘中途的停顿不能当成完成） */
+    private const val STABLE_WINDOW_MS = 250L
 
+    /** FileProvider 授权名后缀，完整 authority 为 applicationId 加该后缀 */
     private const val PROVIDER_SUFFIX = ".FileProvider"
 
+    /** 串行化备份、恢复、导入与删除入口，避免多个任务同时改同一批文件与指令 */
     private val mutex = Mutex()
 
+    /** 运行中状态的后端可变流，仅在本对象内部更新 */
     private val _busy = MutableStateFlow(false)
 
-    /** 是否有备份/恢复正在跑（界面据此禁用按钮） */
+    /** 是否有备份、恢复、导入或删除任务在跑（界面据此禁用按钮） */
     val busy: StateFlow<Boolean> = _busy
 
+    /** 下发进度的后端可变流，任务开始时写入、结束时清空 */
     private val _busyHint = MutableStateFlow<LauncherBackupHint?>(null)
 
     /** 等待桌面进程时的下发进度；不等待时为 null */
@@ -596,8 +613,22 @@ object LauncherBackupTransfer {
         }
     }
 
-    /** 导入：把用户从文件选择器挑中的内容复制进备份目录，之后按普通本地备份处理 */
-    suspend fun importFile(context: Context, source: Uri): LauncherTaskResult = withContext(Dispatchers.IO) {
+    /**
+     * 导入：把用户从文件选择器挑中的内容复制进备份目录，之后按普通本地备份处理。
+     * 与备份/恢复共用互斥锁与忙碌态：导入期间界面其它入口保持禁用，也不会和进行中的任务抢文件。
+     */
+    suspend fun importFile(context: Context, source: Uri): LauncherTaskResult = mutex.withLock {
+        _busy.value = true
+        try {
+            withContext(Dispatchers.IO) { importLocked(context, source) }
+        } finally {
+            _busy.value = false
+            _busyHint.value = null
+        }
+    }
+
+    /** 导入的落盘与校验主体：复制到备份目录后立刻校验容器，选错文件不留下冒充快照的残文件。 */
+    private fun importLocked(context: Context, source: Uri): LauncherTaskResult =
         runCatching {
             val dir = backupDir()
             if (!dir.isDirectory && !dir.mkdirs()) {
@@ -624,14 +655,24 @@ object LauncherBackupTransfer {
         }.getOrElse { throwable ->
             LauncherTaskResult.Failure(LauncherTaskError.IO_ERROR, throwable.message ?: throwable.javaClass.simpleName)
         }
-    }
 
     /**
-     * 删除一份本地快照：不经过桌面进程，直接删文件（与 evict、导入失败时同样用 File.delete；
-     * 备份目录里 hook 写的自动快照在本 app 的 MANAGE_EXTERNAL_STORAGE 下同样可删）。
+     * 删除一份本地快照：不经过桌面进程，删文件在 IO 线程执行（媒体扫描要绑定系统服务，
+     * 不能压在点击回调的主线程上）。与备份/恢复共用互斥锁与忙碌态，避免与进行中的任务并发动同一份文件。
      * 文件已经不在了按成功返回——目标状态已达成，界面重列后该行自然消失。
      */
-    fun delete(context: Context, snapshot: LauncherSnapshot): LauncherTaskResult {
+    suspend fun delete(context: Context, snapshot: LauncherSnapshot): LauncherTaskResult = mutex.withLock {
+        _busy.value = true
+        try {
+            withContext(Dispatchers.IO) { deleteLocked(context, snapshot) }
+        } finally {
+            _busy.value = false
+            _busyHint.value = null
+        }
+    }
+
+    /** 删除的落盘主体：文件不存在按成功处理；删掉后扫一次媒体库让残留条目跟着消失。 */
+    private fun deleteLocked(context: Context, snapshot: LauncherSnapshot): LauncherTaskResult {
         val file = File(backupDir(), snapshot.fileName)
         if (!file.exists()) return LauncherTaskResult.Success(file)
         return if (runCatching { file.delete() }.getOrDefault(false)) {
@@ -645,6 +686,11 @@ object LauncherBackupTransfer {
 
     // ---------------- 内部实现 ----------------
 
+    /**
+     * 备份一份快照到备份目录并执行保留策略。
+     * [protected] 是这次淘汰绝不能删掉的文件：恢复前补拍时传正在恢复的目标快照，
+     * 它会和刚写出的新文件一起排除在淘汰候选之外。
+     */
     private suspend fun backupLocked(
         context: Context,
         tag: LauncherSnapshotTag,
@@ -678,10 +724,13 @@ object LauncherBackupTransfer {
             return@withContext sent
         }
         scan(context, file)
-        evict(dir, file)
+        // 淘汰必须同时保住刚写好的新快照和保护目标：恢复前补拍会把份数顶到上限，
+        // 只保新文件会删掉用户正要恢复的那份，随后下发的恢复指令只能报「备份文件无法打开」
+        evict(dir, file, protected)
         LauncherTaskResult.Success(file)
     }
 
+    /** 生成恢复指令的 URI 回调，供 [dispatch] 以 [LauncherBackupTag.READ] 权限下发。 */
     private fun buildRestore(uri: String): String = LauncherBackupUtils.buildRestoreCommand(uri)
 
     /**
@@ -731,6 +780,10 @@ object LauncherBackupTransfer {
         LauncherTaskResult.Failure(LauncherTaskError.TIMEOUT, file.name)
     }
 
+    /**
+     * 授予 URI 权限并单次下发指令（恢复用，不重试）。
+     * 成功只表示指令已发出，桌面进程的执行结果由桌面侧自行处理。
+     */
     private suspend fun dispatch(
         context: Context,
         launcherPackage: String,
@@ -761,17 +814,22 @@ object LauncherBackupTransfer {
         LauncherTaskResult.Success(file)
     }
 
-    /** 轮询文件长度：非 0 且连续两次不变即认为写完 */
+    /** 轮询文件长度：非 0 且保持 [STABLE_WINDOW_MS] 不再增长即认为写完 */
     private suspend fun awaitWritten(file: File, timeoutMs: Long = ATTEMPT_TIMEOUT_MS): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         var lastLength = -1L
-        var stable = 0
+        var lastChangeAt = 0L
         while (System.currentTimeMillis() < deadline) {
             val length = runCatching { file.length() }.getOrDefault(0L)
             if (length > 0L) {
-                if (length == lastLength) stable++ else stable = 0
-                lastLength = length
-                if (stable >= STABLE_ROUNDS - 1) return true
+                // 用单调时钟计量稳定窗口：系统时间被改动不会把「还在写」误判成写完
+                val now = SystemClock.elapsedRealtime()
+                if (length != lastLength) {
+                    lastLength = length
+                    lastChangeAt = now
+                } else if (now - lastChangeAt >= STABLE_WINDOW_MS) {
+                    return true
+                }
             }
             delay(POLL_INTERVAL_MS)
         }
@@ -785,13 +843,16 @@ object LauncherBackupTransfer {
         }
     }
 
-    /** 保留策略：按文件名列表算，protected（正在恢复的目标）永不删除 */
-    private fun evict(dir: File, protected: File?) {
+    /**
+     * 保留策略：按文件名列表算，[keep] 里的文件（刚写好的新快照、正在恢复的目标）永不删除；
+     * 名字不合快照约定的文件解析不到，自然不会进候选。
+     */
+    internal fun evict(dir: File, vararg keep: File?) {
         val files = runCatching { dir.listFiles()?.filter { it.isFile } ?: emptyList() }.getOrDefault(emptyList())
         val snapshots = LauncherBackupUtils.parseSnapshotFiles(files.map { it.name to it.length() })
-        val excluded = if (protected == null) emptySet() else setOfNotNull(
-            LauncherBackupUtils.parseSnapshotName(protected.name)?.name
-        )
+        val excluded = keep.mapNotNull { file ->
+            file?.let { LauncherBackupUtils.parseSnapshotName(it.name)?.name }
+        }.toSet()
         LauncherBackupUtils.planEvictions(snapshots, excluded = excluded).forEach { snapshot ->
             runCatching { File(dir, snapshot.fileName).delete() }
         }
@@ -800,39 +861,80 @@ object LauncherBackupTransfer {
 
 /** 授权方向：备份要写，恢复只要读 */
 enum class LauncherBackupTag(val flags: Int) {
+    /** 只读授权：恢复时桌面包读取备份文件 */
     READ(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+
+    /** 读写授权：备份时桌面包写回生成的快照文件 */
     WRITE(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
 }
 
 /** app 侧一次备份/恢复的结果（界面据此给提示，Worker 只记日志） */
 sealed interface LauncherTaskResult {
+    /** 操作成功，[file] 为本次生成、恢复或删除的备份文件 */
     data class Success(val file: File) : LauncherTaskResult
+
+    /** 操作失败，[error] 为分类、[detail] 为定位问题用的补充信息 */
     data class Failure(val error: LauncherTaskError, val detail: String = "") : LauncherTaskResult
 }
 
 /** 失败分类：界面按它取文案，不拼英文异常串 */
 enum class LauncherTaskError {
+    /** 未探测到受支持的桌面包名 */
     NO_LAUNCHER,
+
+    /** 备份目录或目标文件无法创建 */
     CREATE_FAILED,
+
+    /** 同名快照已存在，拒绝覆盖 */
     FILE_EXISTS,
+
+    /** 生成 URI 或授予桌面进程 URI 权限失败 */
     GRANT_FAILED,
+
+    /** 指令写入桌面进程的通道失败 */
     SEND_FAILED,
+
+    /** 等待桌面进程写回备份文件超时 */
     TIMEOUT,
+
+    /** 源文件或备份文件为空 */
     EMPTY_FILE,
+
+    /** 恢复前补拍备份失败，已中止恢复 */
     PRE_RESTORE_FAILED,
 
     /** 选中的文件不是本工具的布局备份（缺条目 / 版本不符 / 结构坏） */
     INVALID_FILE,
+    /** 读写文件或解析数据时发生 I/O 异常 */
     IO_ERROR,
 }
 
-/** 隐藏应用记录（键 pkg#userId，值是隐藏项的 rank） */
+/**
+ * 隐藏应用记录（键 pkg#userId，值是隐藏项的 rank）。
+ * @property packageName 被隐藏（或取消隐藏）的应用包名
+ * @property userId 该应用所属的用户 ID
+ */
 data class HiddenApp(val packageName: String, val userId: Int)
 
-/** 隐藏状态需要的双向改动 */
+/**
+ * 隐藏状态需要的双向改动。
+ * @property toHide 备份中存在、当前未隐藏、需要补隐藏的应用
+ * @property toUnhide 当前已隐藏、备份中不存在、需要取消隐藏的应用
+ */
 data class HiddenSync(val toHide: List<HiddenApp>, val toUnhide: List<HiddenApp>)
 
-/** meta.json 的解析结果（概要信息，恢复写库时不用它） */
+/**
+ * meta.json 的解析结果（概要信息，恢复写库时不用它）。
+ * @property tag 快照标签，未知标签回落为 MANUAL
+ * @property time 生成时间的人类可读文本
+ * @property packageName 备份时桌面应用的包名
+ * @property model 备份时的设备型号
+ * @property rom 备份时的系统版本描述
+ * @property launcherMode 备份时的桌面模式（-1 表示 meta 未记录）
+ * @property tableRows 各布局表的行数统计
+ * @property hiddenCount 隐藏应用条目数
+ * @property iconIncluded 容器是否包含图标数据
+ */
 data class LauncherMeta(
     val tag: LauncherSnapshotTag,
     val time: String,
@@ -845,7 +947,12 @@ data class LauncherMeta(
     val iconIncluded: Boolean,
 )
 
-/** 备份容器解析结果：概要 + 布局数据 */
+/**
+ * 备份容器解析结果：概要 + 布局数据。
+ * @property meta 从 meta.json 读出的概要信息
+ * @property tables 六张布局表的行数据，外层键为表名
+ * @property hidden 隐藏应用状态（键 pkg#userId，值为 rank）
+ */
 data class LauncherContainer(
     val meta: LauncherMeta,
     val tables: JSONObject,
@@ -854,12 +961,19 @@ data class LauncherContainer(
 
 /** 快照标签：auto 是自动备份，manual 是界面手动，pre_restore 是恢复前的自动补拍 */
 enum class LauncherSnapshotTag(val id: String) {
+    /** 自动备份任务生成的快照，保留策略优先淘汰它 */
     AUTO("auto"),
+
+    /** 用户手动备份或导入的快照 */
     MANUAL("manual"),
+
+    /** 恢复前自动补拍的回滚点 */
     PRE_RESTORE("pre_restore"),
     ;
 
+    /** 标签与字符串 id 的互转入口 */
     companion object {
+        /** 按文件名/指令里的 id 查标签，未知或为空返回 null */
         fun ofId(id: String?): LauncherSnapshotTag? = entries.firstOrNull { it.id == id }
     }
 }
@@ -869,8 +983,11 @@ enum class LauncherSnapshotTag(val id: String) {
  * 文件快照（[LauncherSnapshot]）与 MediaStore 行都实现它，策略本身不关心存储形态。
  */
 interface SnapshotCandidate {
+    /** 快照基名（时间戳加标签，不含扩展名） */
     val name: String
+    /** 快照标签，决定淘汰优先级 */
     val tag: LauncherSnapshotTag
+    /** 快照生成时间（毫秒时间戳），用于排序 */
     val timeMillis: Long
 
     /** 实际文件名（基名加 .ltbackup） */
@@ -881,6 +998,11 @@ interface SnapshotCandidate {
  * 一份备份：基名、标签、时间、文件字节数。
  * [onDiskName] 是它在备份目录里的真实文件名（外部导入的文件可能不带后缀），
  * 恢复与淘汰都必须按真实文件名下手，否则导入进来的快照既恢复不了也删不掉。
+ * @property name 快照基名
+ * @property tag 快照标签
+ * @property timeMillis 快照时间戳（毫秒）
+ * @property sizeBytes 文件字节数，仅用于展示与判断是否为空文件
+ * @property onDiskName 磁盘上的真实文件名，未记录时按基名加后缀推导
  */
 data class LauncherSnapshot(
     override val name: String,
@@ -892,7 +1014,13 @@ data class LauncherSnapshot(
     override val fileName: String get() = onDiskName ?: (name + LauncherBackupUtils.FILE_SUFFIX)
 }
 
-/** 一条指令：action|uri|token（backup 额外带 tag） */
+/**
+ * 一条指令：action|uri|token（backup 额外带 tag）。
+ * @property action 指令动作，取值见 [LauncherBackupUtils.ACTIONS]
+ * @property uri 备份文件的 content URI 字符串
+ * @property tag 备份快照标签，仅 backup 指令带值
+ * @property token 指令去重标记
+ */
 data class LauncherCommand(
     val action: String,
     val uri: String,

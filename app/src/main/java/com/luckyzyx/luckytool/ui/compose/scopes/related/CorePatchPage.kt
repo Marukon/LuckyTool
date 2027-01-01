@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.ui.compose.components.ConfirmDialog
+import com.luckyzyx.luckytool.ui.compose.components.DialogHost
 import com.luckyzyx.luckytool.ui.compose.components.PrefRowInset
 import com.luckyzyx.luckytool.ui.compose.components.PrefSwitchRow
 import com.luckyzyx.luckytool.ui.compose.PageSpec
@@ -20,6 +21,10 @@ import com.luckyzyx.luckytool.utils.ModulePrefs
  */
 object CorePatchPage {
 
+    /**
+     * 页面声明：注册键 core_patch，不绑定宿主包名与作用域（核心破解作用于 framework，无需重启作用域），
+     * 内容 DSL 列出各核心破解开关，键名与默认值需与 org.lsposed.corepatch.Config 保持一致。
+     */
     val spec = PageSpec(
         pageKey = "core_patch",
         prefsName = ModulePrefs,
@@ -37,6 +42,11 @@ object CorePatchPage {
                 key = "downgrade",
                 title = c.getString(R.string.bypass_downgrade),
                 summary = c.getString(R.string.bypass_downgrade_summary),
+            )
+            switch(
+                key = "bypass_min_sdk",
+                title = c.getString(R.string.bypass_min_sdk),
+                summary = c.getString(R.string.bypass_min_sdk_summary),
             )
             switch(
                 key = "bypass_verification",
@@ -66,8 +76,10 @@ object CorePatchPage {
                 val checked by state.booleanFlow("use_previous_signatures")
                     .collectAsStateWithLifecycle()
                 var showWarning by remember { mutableStateOf(false) }
+                /** 写入「使用旧签名」开关；开启时弹出风险提示，关闭无需确认。 */
                 fun apply(newValue: Boolean) {
                     state.set("use_previous_signatures", newValue)
+                    // 只有开启时才提示风险
                     if (newValue) showWarning = true
                 }
                 PrefRowInset {
@@ -78,7 +90,7 @@ object CorePatchPage {
                         onCheckedChange = ::apply,
                     )
                 }
-                if (showWarning) {
+                DialogHost(visible = showWarning) {
                     // 两条线的弹窗与按钮样式由 ConfirmDialog 分派；这个提示只有「确定」一个出路，
                     // 因此不画取消按钮（返回键 / 点外部仍然关掉）
                     ConfirmDialog(
@@ -104,6 +116,16 @@ object CorePatchPage {
                 key = "disable_verification_agent",
                 title = c.getString(R.string.disable_verification_agent),
                 summary = c.getString(R.string.disable_verification_agent_summary),
+            )
+            switch(
+                key = "disable_developer_verification",
+                title = c.getString(R.string.disable_developer_verification),
+                summary = c.getString(R.string.disable_developer_verification_summary),
+            )
+            switch(
+                key = "disable_hyperos_adb_install_restrictions",
+                title = c.getString(R.string.disable_hyperos_adb_install_restrictions),
+                summary = c.getString(R.string.disable_hyperos_adb_install_restrictions_summary),
             )
             switch(
                 key = "bypass_block",

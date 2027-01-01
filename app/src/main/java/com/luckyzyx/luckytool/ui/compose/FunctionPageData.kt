@@ -12,7 +12,7 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.composables.icons.lucide.R as LucideR
+import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.ui.compose.components.PrefIndexItem
 import com.luckyzyx.luckytool.ui.compose.PageRegistry
 import com.luckyzyx.luckytool.ui.compose.PageSpec
@@ -31,17 +31,44 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** 功能树条目（分类页的 packName 为 null，走彩色徽标而不是 App 图标） */
 internal data class TreeRow(
+    /** 功能页注册键 */
     val pageKey: String,
+    /** 功能树行标题 */
     val title: String,
+    /** 该页前三个功能标题拼成的摘要，无条目为 null */
     val summary: String?,
+    /** 应用图标来源包名；分类页为 null */
     val packName: String? = null,
 )
 
 /** 全屏搜索条目：一条偏好索引 + 它所属页的 pageKey / 页标题 */
-internal data class SearchEntry(val pageKey: String, val pageTitle: String, val item: PrefIndexItem)
+internal data class SearchEntry(
+    /** 条目所属页面的注册键 */
+    val pageKey: String,
+    /** 条目所属页面的标题 */
+    val pageTitle: String,
+    /** 条目自身的偏好索引（key、标题、位置等） */
+    val item: PrefIndexItem,
+)
+
+/**
+ * 搜索命中项要打开的页面路由：始终打开条目所属页，并携带索引键与槽位用于进入后定位、高亮该行。
+ * page() 入口行也停留在入口行本身，不跟随它的跳转目标直接打开子页。
+ *
+ * @receiver 全局搜索索引中的一条命中项
+ */
+internal fun SearchEntry.toRoute(): PageRoute =
+    PageRoute(pageKey, pageTitle, item.key, item.slot)
 
 /** 分类页彩色徽标配色：固定色（不随深浅色模式变化，与应用图标一致）+ 白色矢量图标 */
-internal data class CategoryBadge(val icon: ImageVector, val color: Color, val lucideRes: Int? = null)
+internal data class CategoryBadge(
+    /** Material 外观下使用的矢量图标 */
+    val icon: ImageVector,
+    /** 分类徽标的固定底色（不随深浅色模式变化） */
+    val color: Color,
+    /** COUI 外观下使用的 lucide 图标资源；null 时回落默认网格图标 */
+    val lucideRes: Int? = null,
+)
 
 /**
  * 功能树行图标来源：分类页走 [categoryBadges] 彩色徽标（无包名），应用页用
@@ -60,13 +87,13 @@ internal fun rowSummary(index: List<PrefIndexItem>): String? =
 
 internal val categoryBadges: Map<String, CategoryBadge> = mapOf(
     "android_related" to CategoryBadge(Icons.Filled.Android, Color(0xFF3DDC84)),
-    "statusbar" to CategoryBadge(Icons.Filled.SignalCellularAlt, Color(0xFF4285F4), lucideRes = LucideR.drawable.lucide_ic_signal),
-    "launcher" to CategoryBadge(Icons.Filled.Home, Color(0xFFFF9800), lucideRes = LucideR.drawable.lucide_ic_house),
-    "aod" to CategoryBadge(Icons.Filled.BrightnessMedium, Color(0xFF9C27B0), lucideRes = LucideR.drawable.lucide_ic_sun_medium),
-    "lock_screen" to CategoryBadge(Icons.Filled.Lock, Color(0xFF00BCD4), lucideRes = LucideR.drawable.lucide_ic_lock),
-    "application" to CategoryBadge(Icons.Filled.Apps, Color(0xFF3F51B5), lucideRes = LucideR.drawable.lucide_ic_layout_grid),
-    "miscellaneous" to CategoryBadge(Icons.Filled.MoreHoriz, Color(0xFF607D8B), lucideRes = LucideR.drawable.lucide_ic_ellipsis),
-    "floating_window" to CategoryBadge(Icons.Filled.PictureInPictureAlt, Color(0xFF00897B), lucideRes = LucideR.drawable.lucide_ic_picture_in_picture_2),
+    "statusbar" to CategoryBadge(Icons.Filled.SignalCellularAlt, Color(0xFF4285F4), lucideRes = R.drawable.item_panel_top_filled),
+    "launcher" to CategoryBadge(Icons.Filled.Home, Color(0xFFFF9800), lucideRes = R.drawable.nav_house_filled),
+    "aod" to CategoryBadge(Icons.Filled.BrightnessMedium, Color(0xFF9C27B0), lucideRes = R.drawable.item_sun_medium_filled),
+    "lock_screen" to CategoryBadge(Icons.Filled.Lock, Color(0xFF00BCD4), lucideRes = R.drawable.item_lock_filled),
+    "application" to CategoryBadge(Icons.Filled.Apps, Color(0xFF3F51B5), lucideRes = R.drawable.nav_layout_grid_filled),
+    "miscellaneous" to CategoryBadge(Icons.Filled.MoreHoriz, Color(0xFF607D8B), lucideRes = R.drawable.item_ellipsis_filled),
+    "floating_window" to CategoryBadge(Icons.Filled.PictureInPictureAlt, Color(0xFF00897B), lucideRes = R.drawable.item_picture_in_picture_2_filled),
 )
 
 /** 页标题：登记在覆盖表的页取固定字符串资源，其余取宿主 App 标签（android_related 取 "android" 的标签） */
@@ -101,11 +128,13 @@ internal data class FunctionPageSnapshot(
  */
 internal object FunctionPageData {
 
+    /** 后台构建发布的最新快照；只在 IO 构建线程写入、由主线程组合读取 */
     private val _snapshot = MutableStateFlow<FunctionPageSnapshot?>(null)
 
     /** null = 还没算过一次（此时界面按空数据处理，相当于加载中） */
     val snapshot: StateFlow<FunctionPageSnapshot?> = _snapshot.asStateFlow()
 
+    /** 快照构建专用作用域：SupervisorJob 保证单轮构建失败不影响后续重算 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 构建闸门：已有构建在跑时不再排队，避免频繁切页堆叠多轮重算 */
@@ -121,6 +150,7 @@ internal object FunctionPageData {
         refresh(context.applicationContext, iconSizePx)
     }
 
+    /** 触发一轮后台重算：原子闸门保证同一时刻只跑一轮，失败时保留上一份快照并记日志。 */
     private fun refresh(context: Context, iconSizePx: Int) {
         if (!building.compareAndSet(false, true)) return
         scope.launch {
@@ -170,11 +200,18 @@ internal object FunctionPageData {
         return FunctionPageSnapshot(rows, searchEntries)
     }
 
+    /** 在主线程为功能树里的应用行预热图标缓存（AppIconCache 要求主线程调用）。 */
     private fun warmIcons(context: Context, rows: List<TreeRow>, iconSizePx: Int) {
         rows.forEach { row ->
             row.packName?.takeIf { it.isNotEmpty() }?.let { AppIconCache.state(context, it, iconSizePx) }
         }
     }
 
-    private class IndexedPage(val title: String, val index: List<PrefIndexItem>)
+    /** 单页构建结果：页面标题与已构建的搜索索引，只在单轮 buildSnapshot 内使用。 */
+    private class IndexedPage(
+        /** 页面标题（用于功能树行与搜索结果） */
+        val title: String,
+        /** 该页的偏好索引条目 */
+        val index: List<PrefIndexItem>,
+    )
 }

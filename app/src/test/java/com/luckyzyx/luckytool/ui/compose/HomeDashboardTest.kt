@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.itos.coui.layout.CouiPageDefaults
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.ui.compose.pages.HomeDashboard
 import com.luckyzyx.luckytool.ui.compose.pages.HomeDashboardState
@@ -71,6 +72,14 @@ class HomeDashboardTest {
             for (color in listOf(ColorMode.LIGHT, ColorMode.DARK)) {
                 HomeHost(mode, color).use { h ->
                     assertNotNull(h.ui.textNode("模块已激活"))
+                    if (mode == UiMode.Coui) {
+                        // 状态、设备与操作行均使用 Kit 自带图标槽，正文起点应一致。
+                        val inset = with(CouiPageDefaults) { horizontalMargin + rowPadding + iconSize + iconSpacing }
+                        val expected = with(Density(2f)) { inset.toPx() }
+                        for (label in listOf("模块已激活", "型号", "支持开发")) {
+                            assertEquals(label, expected, requireNotNull(h.ui.textNode(label)).boundsInRoot.left, 1f)
+                        }
+                    }
                     assertNull(h.ui.textNode("RMX5200_17.0.0.106(CN01) 97 b45da55c"))
                     h.scrollTo(model)
                     val body = h.layout(model)
@@ -91,10 +100,17 @@ class HomeDashboardTest {
     @Test
     fun `home actions remain available and expansion survives theme changes and recreation`() {
         val saved: Bundle
-        HomeHost(UiMode.Coui, ColorMode.LIGHT, update = true).use { h ->
+        // 弹层断言跑在 material 外观下：COUI 菜单在 SDK≥34 用 Mesh 画阴影，Robolectric 构造即抛
+        // IllegalArgumentException: MeshSpecification construction failed；COUI 页面渲染由其余用例覆盖。
+        HomeHost(UiMode.Material, ColorMode.LIGHT, update = true).use { h ->
+            // 重启键先弹菜单，选中「重启系统」才回传动作
             h.ui.clickLabel(h.ui.activity.getString(R.string.menu_reboot))
+            h.ui.advance()
+            h.ui.clickText(h.ui.activity.getString(R.string.reboot))
+            h.ui.advance()
             h.ui.clickLabel(h.ui.activity.getString(R.string.about_title))
             assertEquals(1, h.restart)
+            assertEquals("reboot", h.restartAction)
             assertEquals(1, h.about)
             h.longClick("模块已激活")
             assertEquals(1, h.status)
@@ -109,13 +125,14 @@ class HomeDashboardTest {
             h.ui.advance()
             h.scrollTo(frameworkLine)
             assertNotNull(h.ui.textNode(rootLine))
-            h.mode = UiMode.Material
+            h.mode = UiMode.Coui
             h.ui.advance()
             h.scrollTo("收起详细信息")
             assertNotNull(h.ui.textNode("收起详细信息"))
             h.ui.clickText("收起详细信息")
             h.ui.advance()
             h.scrollTo("支持开发")
+            assertNotNull(h.ui.textNode("忆清鸣 · luckyzyx · ItosEO"))
             h.ui.clickText("支持开发")
             h.longClick("支持开发")
             assertEquals(1, h.donate)
@@ -128,6 +145,40 @@ class HomeDashboardTest {
         HomeHost(UiMode.Material, ColorMode.LIGHT, saved = saved, update = true).use { h ->
             h.scrollTo("收起详细信息")
             assertNotNull(h.ui.textNode("收起详细信息"))
+        }
+    }
+
+    @Test
+    fun `device rows toggle details expansion in both themes`() {
+        val buildValue = "RMX5200_17.0.0.106(CN01) 97 b45da55c"
+        val flashValue = "SKhynix HN8T274EJKX130 A401"
+        for (mode in UiMode.entries) {
+            HomeHost(mode, ColorMode.LIGHT).use { h ->
+                assertNull(h.ui.textNode(buildValue))
+                // 点击主区设备参数即可展开明细
+                h.scrollTo(model)
+                h.ui.clickText(model)
+                h.ui.advance()
+                h.scrollTo(buildValue)
+                assertNotNull(h.ui.textNode(buildValue))
+                // 点击已展开的明细行同样可以折叠
+                h.ui.clickText(buildValue)
+                h.ui.advance()
+                assertNull(h.ui.textNode(buildValue))
+                // 底部切换文案展开后，再点主区设备参数也能折叠
+                h.scrollTo("更多设备信息")
+                h.ui.clickText("更多设备信息")
+                h.ui.advance()
+                h.scrollTo(flashValue)
+                assertNotNull(h.ui.textNode(flashValue))
+                h.scrollTo(model)
+                h.ui.clickText(model)
+                h.ui.advance()
+                assertNull(h.ui.textNode(flashValue))
+                // 卡片可点后长按仍转发复制设备信息
+                h.longClick(model)
+                assertEquals(1, h.copy)
+            }
         }
     }
 
@@ -149,6 +200,7 @@ class HomeDashboardTest {
                 assertTrue(bounds.left >= 0 && bounds.right <= 720)
                 h.ui.snapshot("home-${mode.name.lowercase()}-large-rtl")
                 h.scrollTo("支持开发")
+                assertFalse(h.layout("忆清鸣 · luckyzyx · ItosEO").hasVisualOverflow)
                 h.ui.clickText("支持开发")
                 assertEquals(1, h.donate)
             }
@@ -171,6 +223,34 @@ class HomeDashboardTest {
         }
     }
 
+    @Test
+    fun `build type badge sits after module status and long version stays on one line on narrow screens`() {
+        for (mode in UiMode.entries) {
+            for (buildType in listOf("DEBUG", "RELEASE")) {
+                for (moduleVersion in listOf("1.3.5_beta (22848)", "1.3.5_beta_ci2612051454 (24512)")) {
+                    HomeHost(mode, ColorMode.LIGHT, width = 720, fontScale = 1f).use { h ->
+                        h.data = sample.copy(moduleVersion = moduleVersion, buildType = buildType)
+                        h.ui.advance()
+                        val status = h.ui.activity.getString(R.string.module_isactivated)
+                        val version = "${h.ui.activity.getString(R.string.version)}: $moduleVersion"
+                        val versionNode = h.ui.textNode(version)!!
+                        val statusNode = requireNotNull(h.ui.textNode(status)) { "Missing $status in $mode" }
+                        val badge = requireNotNull(h.ui.textNode(buildType)) { "Missing $buildType badge in $mode" }
+                        // 100% 字体缩放下，360dp 窄屏的本地与 CI 版本行都不应折行；徽标在模块状态文字之后同一行。
+                        assertEquals(1, h.layout(version).lineCount)
+                        assertEquals(1, h.layout(buildType).lineCount)
+                        assertTrue(badge.boundsInRoot.right <= 720f)
+                        assertTrue(badge.boundsInRoot.left >= statusNode.boundsInRoot.right)
+                        assertTrue(badge.boundsInRoot.bottom > statusNode.boundsInRoot.top)
+                        assertTrue(badge.boundsInRoot.top < statusNode.boundsInRoot.bottom)
+                        // 徽标随模块状态行位于版本行上方，版本行不再与徽标共用一行。
+                        assertTrue(badge.boundsInRoot.bottom <= versionNode.boundsInRoot.top)
+                    }
+                }
+            }
+        }
+    }
+
     private class HomeHost(
         mode: UiMode,
         color: ColorMode,
@@ -184,6 +264,7 @@ class HomeDashboardTest {
         var mode by mutableStateOf(mode)
         var data by mutableStateOf(sample.copy(updateVersion = if (update) "1.3.6 (22900)" else null))
         var restart = 0
+        var restartAction: String? = null
         var about = 0
         var status = 0
         var update = 0
@@ -206,7 +287,8 @@ class HomeDashboardTest {
                             if (tab == MainTab.Home) {
                                 HomeDashboard(
                                     state = data,
-                                    onRestart = { restart++ }, onAbout = { about++ }, onUpdate = { this.update++ },
+                                    onRestart = { restartAction = it; restart++ },
+                                    onAbout = { about++ }, onUpdate = { this.update++ },
                                     onStatusLongClick = { status++ }, onCopyDeviceInfo = { copy++ },
                                     onDonate = { donate++ }, onDonateMethods = { donateMethods++ }, onOpenNotice = {},
                                 )

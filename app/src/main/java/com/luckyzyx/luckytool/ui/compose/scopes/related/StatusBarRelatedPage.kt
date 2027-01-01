@@ -8,6 +8,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.ui.compose.components.AppPickerDialog
+import com.luckyzyx.luckytool.ui.compose.components.DialogHost
 import com.luckyzyx.luckytool.ui.compose.components.PrefRow
 import com.luckyzyx.luckytool.ui.compose.components.PrefRowInset
 import com.luckyzyx.luckytool.ui.compose.PageSpec
@@ -24,6 +25,7 @@ import com.luckyzyx.luckytool.utils.sendPrefsValue
  */
 object StatusBarRelatedPage {
 
+    /** 页面配置：页面键、偏好文件与 SystemUI、电池、手机管家、通知、媒体控制作用域。 */
     val spec = PageSpec(
         pageKey = "statusbar",
         prefsName = ModulePrefs,
@@ -39,6 +41,7 @@ object StatusBarRelatedPage {
     ) {
         val c = requireNotNull(context) { "PageScreen 未注入 Context" }
 
+        // 8 个独立状态栏子页的入口行，目标页由页面注册表按 target 解析
         page(c.getString(R.string.StatusBarClock), "statusBarClock")
         page(c.getString(R.string.StatusBarNetWorkSpeed), "statusBarNetWorkSpeed")
         page(c.getString(R.string.StatusBarNotice), "statusBarNotify")
@@ -55,12 +58,14 @@ object StatusBarRelatedPage {
                 title = c.getString(R.string.statusbar_double_click_lock_screen),
             )
             if (getOSVersionCode >= 26) {
+// 仅 ColorOS 13.0 及以上提供打开状态栏时的振动反馈开关
                 switch(
                     key = "vibrate_when_opening_the_statusbar",
                     title = c.getString(R.string.vibrate_when_opening_the_statusbar),
                 )
             }
             if (SDK >= A13) {
+                // Android 13 起提供点击状态栏回到顶部的模式选择
                 list(
                     key = "set_click_statusbar_scroll_to_top_mode",
                     title = c.getString(R.string.set_click_statusbar_scroll_to_top_mode),
@@ -78,6 +83,7 @@ object StatusBarRelatedPage {
                     title = c.getString(R.string.custom_music_fluid_cloud_whitelist),
                 )
                 if (state.getBoolean("custom_music_fluid_cloud_whitelist")) {
+                    // 自定义白名单开启后才显示禁用显示、白名单编辑与黑名单选项
                     switch(
                         key = "disable_music_fluid_cloud_display",
                         title = c.getString(R.string.disable_music_fluid_cloud_display),
@@ -101,7 +107,7 @@ object StatusBarRelatedPage {
                                 colors = itemColors(slot),
                             )
                         }
-                        if (showPicker) {
+                        DialogHost(visible = showPicker) {
                             AppPickerDialog(
                                 title = stringResource(R.string.set_custom_music_fluid_cloud_whitelist),
                                 multiMode = true,
@@ -117,9 +123,26 @@ object StatusBarRelatedPage {
                         }
                     }
                     if (getOSVersionCode >= 35) {
+// ColorOS 15.0.1 起支持流体云黑名单
                         switch(
                             key = "disable_media_music_fluid_cloud_blacklist",
                             title = c.getString(R.string.disable_media_music_fluid_cloud_blacklist),
+                        )
+                    }
+                }
+// ColorOS 17 起提供通知面板媒体卡片选项（仅在 C17 上验证）
+                if (getOSVersionCode >= 40) {
+                    switch(
+                        key = "show_media_card_in_notification_panel",
+                        title = c.getString(R.string.show_media_card_in_notification_panel),
+                        summary = c.getString(R.string.show_media_card_in_notification_panel_summary),
+                    )
+                    if (state.getBoolean("show_media_card_in_notification_panel")) {
+                        // 仅在媒体卡片开关开启后提供暂停时禁止划走的子选项
+                        switch(
+                            key = "block_dismissing_media_card_when_paused",
+                            title = c.getString(R.string.block_dismissing_media_card_when_paused),
+                            summary = c.getString(R.string.block_dismissing_media_card_when_paused_summary),
                         )
                     }
                 }

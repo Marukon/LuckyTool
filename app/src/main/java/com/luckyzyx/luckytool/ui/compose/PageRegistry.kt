@@ -97,6 +97,7 @@ import com.luckyzyx.luckytool.ui.compose.scopes.statusbar.StatusBarNotifyRemoval
 import com.luckyzyx.luckytool.ui.compose.scopes.statusbar.StatusBarTilesPage
 import com.luckyzyx.luckytool.ui.compose.special.AppPermissionPage
 import com.luckyzyx.luckytool.ui.compose.special.BatteryInfoPage
+import com.luckyzyx.luckytool.ui.compose.special.ContributorsPage
 import com.luckyzyx.luckytool.ui.compose.special.DarkModePage
 import com.luckyzyx.luckytool.ui.compose.special.DonatePage
 import com.luckyzyx.luckytool.ui.compose.special.ExtraDimPage
@@ -110,6 +111,7 @@ import com.luckyzyx.luckytool.ui.compose.special.ZoomWindowPage
 import com.luckyzyx.luckytool.utils.LogUtils
 import com.luckyzyx.luckytool.utils.PrefState
 import com.luckyzyx.luckytool.utils.checkPackName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -144,9 +146,10 @@ class PageAction(
  * @param scopes         Xposed 作用域包名列表（重启作用域对话框用）
  * @param restartEnabled 是否显示"重启作用域"菜单（默认显示；仅没有可重启作用域的页面显式关闭）
  * @param isVisible      页面级可见性：false 时功能树、搜索与子页入口均不出现此页
- * @param onRefresh      下拉刷新回调（null = 无下拉刷新；如 OTA 提取、捐赠数据页）
+ * @param onRefresh      共享页面骨架的下拉刷新回调，如 OTA 提取
  * @param content        页面内容 DSL（每次重组重跑，条件可见性写 Kotlin if）
- * @param contentMaterial 页面自带的整页呈现（null = 走共享渲染层 [PageScreen]）
+ * @param contentMaterial 共享顶栏下的自定义正文，默认由 [PageScreen] 渲染
+ * @param screen         顶栏控件与正文需要共享状态时，由页面接管整个页面骨架和刷新状态
  *
  * 页面需要自带主题布局时，提供**槽位** [contentMaterial]：
  * 槽位非空时由页面自有布局渲染整页内容（见 [PageContent]），共享层只负责状态、动作与搜索跳转。
@@ -189,6 +192,14 @@ class PageSpec(
      */
     val topActions: List<PageAction> = emptyList(),
     val contentMaterial: (@Composable PageContentScope.(PrefPageBuilder) -> Unit)? = null,
+    val screen: (@Composable (title: String, onBack: () -> Unit) -> Unit)? = null,
+    /**
+     * 页面级浮层：由宿主在页面骨架之外始终组合，不随列表滚动被回收。
+     * 页面级对话框、文件选择器登记、跨行存活的任务作用域放这里；写进 DSL 行或 `custom`
+     * 会随 LazyColumn 回收（行滚出视口）一起消失，表现为点了行没有反应。
+     * 自带 [screen] 页面骨架的页不经过该槽位，由页面自己承载浮层。
+     */
+    val overlay: (@Composable (Context) -> Unit)? = null,
     /**
      * 共享行声明。72 个既有页面用尾随 lambda 传入，因此**必须保持最后一个参数**；
      * 无槽位时由 [PageScreen] 渲染，有槽位时由页面布局渲染同一批条目。
@@ -233,24 +244,40 @@ interface PageContentScope {
     suspend fun refresh()
 }
 
-/** [PageContentScope] 的唯一委托体：两条主题线的实现类都委托到它，行为单点、不复制共享层逻辑。 */
+/**
+ * [PageContentScope] 的唯一委托体：两条主题线的实现类都委托到这里，行为单点、不复制共享层逻辑。
+ * 高亮槽位与滚动目标以 lambda 传入，每次读取都取宿主当前值，避免持有过期快照。
+ */
 private class PageContentScopeImpl(
     override val context: Context,
     override val state: PrefState,
     override val listState: LazyListState,
+    /** 读取当前高亮槽位 */
     private val highlighted: () -> Int?,
+    /** 读取当前搜索定位目标 */
     private val target: () -> ScrollTarget?,
+    /** 写值回调：落盘并通知宿主 */
     private val onSendValue: (key: String, value: Any) -> Unit,
+    /** 页面跳转回调；无宿主回调时为空 */
     private val onNavigate: ((target: String, title: String?) -> Unit)?,
+    /** 下拉刷新回调；页面未提供时为 null */
     private val onRefresh: (suspend () -> Unit)?,
 ) : PageContentScope {
+    /** 读取当前搜索命中高亮的槽位（无命中为 null） */
     override val highlightedSlot: Int? get() = highlighted()
+
+    /** 读取搜索跳转目标（只读） */
     override val scrollTarget: ScrollTarget? get() = target()
+
+    /** 写值：交由宿主落盘并通知目标进程 */
     override fun sendValue(key: String, value: Any) = onSendValue(key, value)
+
+    /** 页面跳转：目标映射与打开由宿主处理；无宿主回调时为空操作 */
     override fun navigate(target: String, title: String?) {
         onNavigate?.invoke(target, title)
     }
 
+    /** 执行页面提供的下拉刷新回调；未提供时为空操作 */
     override suspend fun refresh() {
         onRefresh?.invoke()
     }
@@ -349,7 +376,12 @@ internal fun PageContent(
             refreshScope.launch {
                 refreshing = true
                 try {
-                    onRefresh()
+                    // 页面刷新失败只记日志，不让异常逃逸到主线程导致崩溃
+                    runCatching { onRefresh() }.onFailure {
+                        // 协程取消来自页面销毁，按正常取消向上传递
+                        if (it is CancellationException) throw it
+                        LogUtils.e("PageContent", "refresh", it.toString(), true)
+                    }
                 } finally {
                     refreshing = false
                 }
@@ -370,24 +402,43 @@ internal fun PageContent(
     }
 }
 
-/** 页面级加载器：首次进入与回到前台各跑一次；[onLoad] 为空时不挂任何观察者 */
+/**
+ * 页面级加载器：首次进入与回到前台各跑一次；[onLoad] 为空时不挂任何观察者。
+ * 加载异常只记日志，不抛给 Composable 作用域或生命周期回调，页面保持可用。
+ */
 @Composable
 private fun PageLoadEffect(onLoad: (suspend (Context) -> Unit)?) {
     if (onLoad == null) return
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    LaunchedEffect(onLoad) { onLoad(context) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { onLoad(context) } }
+    LaunchedEffect(onLoad) {
+        runCatching { onLoad(context) }.onFailure {
+            // 协程取消来自页面销毁，按正常取消向上传递
+            if (it is CancellationException) throw it
+            LogUtils.e("PageLoadEffect", "onLoad", it.toString(), true)
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            runCatching { onLoad(context) }.onFailure {
+                if (it is CancellationException) throw it
+                LogUtils.e("PageLoadEffect", "onLoad onResume", it.toString(), true)
+            }
+        }
+    }
 }
 
-/** Compose 页注册表：二级页宿主与主界面按 pageKey 查表渲染 */
+/** Compose 页注册表：二级页宿主与主界面按 pageKey 查表渲染，只保存页面声明与静态映射。 */
 object PageRegistry {
+    /** 已注册页面表：key 为 pageKey，init 块一次性注册全部页面 */
     private val pages = LinkedHashMap<String, PageSpec>()
 
+    /** 注册（或覆盖）一个页面声明；同一 pageKey 后注册者生效。 */
     fun register(spec: PageSpec) {
         pages[spec.pageKey] = spec
     }
 
+    /** 按 pageKey 取页面声明，未注册返回 null。 */
     operator fun get(key: String): PageSpec? = pages[key]
 
     /** 全部已注册页（搜索索引用） */
@@ -529,6 +580,8 @@ object PageRegistry {
         "miscellaneous" to R.string.Miscellaneous,
         // 排序页不是功能树 root，登记标题只为顶栏兜底标题（经 page() 进入时用入口行标题）
         "statusbar_icon_order" to R.string.statusbar_icon_order,
+        // 贡献者页从设置页进入、不在功能树中，登记标题让顶栏与搜索索引都能取到本地化标题
+        "contributors" to R.string.contributors,
     )
 
     /** DSL page(target=...) 的驼峰 target 串 → pageKey：target 沿用历史 nav 参数名（如 statusBarClock），这里翻成页面注册键（如 statusbar_clock） */
@@ -574,7 +627,7 @@ object PageRegistry {
         "oplusWirelessSettings" to "oplus_wireless_settings",
         "statusBarNotify" to "statusbar_notify",
         "statusBarIcon" to "statusbar_icon",
-        // 新页没有历史驼峰 target 名：入口行 target 直接用 pageKey，自映射让 page() 跳转与搜索索引都能解析
+        // 新页没有历史驼峰 target 名：入口行 target 直接用 pageKey，自映射让 page() 跳转能解析
         "statusbar_icon_order" to "statusbar_icon_order",
         "statusBarControlCenter" to "statusbar_control_center",
         "statusBarLayout" to "statusbar_layout",
@@ -610,11 +663,12 @@ object PageRegistry {
         "batteryInfoFragment" to "battery_info",
         "donateFragment" to "donate",
         "systemQuickEntry" to "quick_entry",
-        // 极暗模式页没有历史驼峰 target 名：入口行 target 直接用 pageKey，自映射让跳转与搜索索引都能解析
+        // 极暗模式页没有历史驼峰 target 名：入口行 target 直接用 pageKey，自映射让 page() 跳转能解析
         "extra_dim" to "extra_dim",
     )
 
     init {
+        // 一次性注册全部功能页；功能树展示顺序与跳转映射分别由 treeOrder / pageTargetMap 决定
         register(StatusBarClockPage.spec)
         register(StatusBarRelatedPage.spec)
         // P3 apps 批
@@ -688,6 +742,7 @@ object PageRegistry {
         // P4 special 批
         register(AppPermissionPage.spec)
         register(BatteryInfoPage.spec)
+        register(ContributorsPage.spec)
         register(DonatePage.spec)
         register(ExtractOTAPage.spec)
         register(ForceFpsPage.spec)

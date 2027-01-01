@@ -1,28 +1,40 @@
 package com.luckyzyx.luckytool.ui.compose.components
 
 import androidx.compose.ui.unit.dp
+import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.search.CouiSearchBarDefaults
+import com.itos.coui.topappbar.CouiTopAppBarDefaults
 
 /**
  * 应用列表头部（搜索条 + 排序筛选面板）的统一尺寸标准。
  *
- * 六个入口——应用选择器、多应用、缩放窗口、深色模式、隐藏应用意图、捐赠列表——共用这一份：
- * 要调高度、留白、图标，只改这里，六个入口一起变；页面里不要再写这几个字面量。
+ * 应用选择器、多应用、缩放窗口、深色模式、隐藏应用意图和 Material 捐赠列表共用内联搜索条。
+ * COUI 捐赠列表使用顶栏搜索条，排序和过滤面板与应用选择器共用。
  *
  * 搜索条的尺寸不自己定，直接取库的 [CouiSearchBarDefaults]：库里的 [com.itos.coui.search.SearchBar] 是顶栏浮层形态、
- * 要采样背景源，进不了页面正文与弹层；内置一条同尺寸的内联条，才能和顶栏搜索条长成一个样。
+ * 需要独立的采样背景源。没有独立背景源的正文与弹层使用同尺寸的内联条。
  */
 internal object AppListHeadSpec {
 
     /**
      * 搜索条高度。
      *
-     * 刻意比库内胶囊的 40dp（[CouiSearchBarDefaults.surfaceHeight]）高：
-     * 库里的搜索条在无障碍树里报出来的触控节点是 48dp（535dpi 机器上 160px），
-     * 内联条按 48dp 做，和用户在 demo 里量到的高度一致。
-     * 不用整条动画区域的高度（52dp），常驻搜索条没有展开/收起动画，会多出一圈空白。
+     * 取 56dp（Material 搜索栏的标准高度）：库内胶囊只有 40dp（[CouiSearchBarDefaults.surfaceHeight]），
+     * 内联条横跨整页放置，沿用 48dp 或更低会显得扁，和下方分段卡片行的体量不匹配。
+     * 应用选择器与四个应用列表页共用同一个高度，弹层与整页里的搜索框观感保持一致。
      */
-    val FieldHeight = 48.dp
+    val FieldHeight = 56.dp
+
+    /**
+     * 整页正文以搜索条为首项时，搜索条上方预留的避让间距。
+     *
+     * COUI 固定顶栏的背景（模糊与渐变）比它的布局高度多向下画一段
+     * （[CouiTopAppBarDefaults.bottomExtension]，当前 12dp），而页面正文从顶栏布局底边开始排，
+     * 首项不带页面级上沿留白时会被这段模糊带盖住。这里取一档分组间距（16dp）：模糊带在搜索条上方结束，
+     * 搜索条上沿的留白也与其他页面首张分组卡片（[CouiPageDefaults.groupSpacing] / [CouiPageDefaults.categoryTopSpacing]）一致；
+     * 库把延伸段调大时跟随取更大值，保证搜索条始终落在模糊带之外。Material 线没有顶栏模糊，不使用这段留白。
+     */
+    val PageTopGap = maxOf(CouiTopAppBarDefaults.bottomExtension, CouiPageDefaults.groupSpacing)
 
     /** 搜索条内图标的绘制尺寸（放大镜、清除叉、筛选键同档）。 */
     val FieldIconSize = CouiSearchBarDefaults.iconSize

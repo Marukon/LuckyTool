@@ -11,10 +11,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.ui.compose.components.AppPickerDialog
+import com.luckyzyx.luckytool.ui.compose.components.DialogHost
 import com.luckyzyx.luckytool.ui.compose.components.PrefRow
 import com.luckyzyx.luckytool.ui.compose.components.PrefRowInset
 import com.luckyzyx.luckytool.ui.compose.PageSpec
 import com.luckyzyx.luckytool.utils.A13
+import com.luckyzyx.luckytool.utils.A17
 import com.luckyzyx.luckytool.utils.FileUtils
 import com.luckyzyx.luckytool.utils.ModulePrefs
 import com.luckyzyx.luckytool.utils.SDK
@@ -24,12 +26,13 @@ import com.luckyzyx.luckytool.utils.getOSVersionCode
 import com.luckyzyx.luckytool.utils.sendPrefsValue
 
 /**
- * 手势页：熄屏手势、全屏手势、侧滑图标与自定义按键的开关与取值。
- * open 菜单（IntentUtils.jumpGesture）不在本页呈现；视频白名单项的 isVisible=false，不渲染。
- * 注意：action_button_* 系列通知目标是 "android" 而非 scopes[0]，故用 onChange + sendPrefsValue 而非 notify。
+ * 手势页：手电筒快捷控制、隔空手势、全面屏手势、自定义侧滑条图标与自定义快捷键的开关与取值。
+ * open 菜单（IntentUtils.jumpGesture）不在本页呈现。
+ * 注意：action_button_* 系列由宿主侧 dataChannel 监听，故用 onChange + sendPrefsValue 显式推送新值，而不是依赖 notify。
  */
 object OplusGesturePage {
 
+    /** 手势页配置：显示名与图标取 com.oplus.gesture，但通知目标与首个作用域是 com.android.systemui，仅已安装 com.oplus.gesture 时可见。 */
     val spec = PageSpec(
         pageKey = "oplus_gesture",
         prefsName = ModulePrefs,
@@ -41,8 +44,18 @@ object OplusGesturePage {
     ) {
         val c = requireNotNull(context) { "PageScreen 未注入 Context" }
 
-        // 音量键手电筒
+        // 手电筒快捷控制
         if (getOSVersionCode >= 27) {
+            switch(
+                key = "enable_power_key_turn_off_flashlight",
+                title = c.getString(R.string.enable_power_key_turn_off_flashlight),
+                summary = arraySummaryLine(
+                    c.getString(R.string.enable_power_key_turn_off_flashlight_summary),
+                    c.getString(R.string.need_restart_system),
+                ),
+                // 旧开关原本同时启用电源键关闭手电筒，新键未写入时沿用旧键
+                default = state.getBoolean("enable_volume_key_control_flashlight", false),
+            )
             switch(
                 key = "enable_volume_key_control_flashlight",
                 title = c.getString(R.string.enable_volume_key_control_flashlight),
@@ -50,6 +63,19 @@ object OplusGesturePage {
                     c.getString(R.string.enable_volume_key_control_flashlight_summary),
                     c.getString(R.string.need_restart_system),
                 ),
+                beforeApply = { newValue, apply ->
+                    // 旧开关原本同时控制两个功能：改旧键前先把新电源键开关按当前生效值落盘，
+                    // 避免旧键变化连带改变尚未写入的新键的回落值
+                    val powerKey = "enable_power_key_turn_off_flashlight"
+                    state.set(
+                        powerKey,
+                        state.getBoolean(
+                            powerKey,
+                            state.getBoolean("enable_volume_key_control_flashlight", false),
+                        ),
+                    )
+                    apply(newValue)
+                },
             )
         }
         // 隔空手势
@@ -80,7 +106,7 @@ object OplusGesturePage {
                             enabled = c.checkPackName("com.aiunit.aon"),
                         )
                     }
-                    if (show) {
+                    DialogHost(visible = show) {
                         AppPickerDialog(
                             title = stringResource(R.string.custom_aon_gesture_scroll_page_whitelist),
                             multiMode = true,
@@ -123,6 +149,14 @@ object OplusGesturePage {
                 switch(
                     key = "remove_back_gesture_confirmation_limit",
                     title = c.getString(R.string.remove_back_gesture_confirmation_limit),
+                )
+            }
+            // 预测性返回由 SystemUI 的 Shell 控制器处理，只在 Android 17 及以上提供
+            if (SDK >= A17) {
+                switch(
+                    key = "fix_predictive_back",
+                    title = c.getString(R.string.fix_predictive_back),
+                    summary = c.getString(R.string.fix_predictive_back_summary),
                 )
             }
         }
@@ -191,6 +225,7 @@ object OplusGesturePage {
             switch(
                 key = "action_button_nothing_enable",
                 title = c.getString(R.string.action_button_nothing_enable),
+                // 宿主侧 dataChannel.wait 监听该键，显式推新值才能即时生效
                 onChange = { newValue ->
                     c.sendPrefsValue("system", "action_button_nothing_enable", newValue)
                 },
@@ -202,6 +237,7 @@ object OplusGesturePage {
                     c.sendPrefsValue("system", "action_button_ring_cycle_enable", newValue)
                 },
             )
+            // 响铃循环模式只在开启自定义响铃切换后提供
             if (state.getBoolean("action_button_ring_cycle_enable")) {
                 list(
                     key = "action_button_ring_cycle_mode",

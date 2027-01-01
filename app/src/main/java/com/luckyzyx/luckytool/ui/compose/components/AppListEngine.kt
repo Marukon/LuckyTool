@@ -1,7 +1,6 @@
 package com.luckyzyx.luckytool.ui.compose.components
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.data.AppInfo
+import com.luckyzyx.luckytool.ui.theme.LocalUiMode
+import com.luckyzyx.luckytool.ui.theme.UiMode
 
 /**
  * 应用列表引擎：排序维度、头部状态、头部与列表的排版、排序 / 搜索 / 加载罩 / 行原语。
@@ -49,12 +50,21 @@ import com.luckyzyx.luckytool.data.AppInfo
  * 枚举顺序就是排序片的展示顺序，[labelRes] 就是片上的文字；页面不再各自持有一份标签数组，
  * 也就不会出现「加了排序方式但某页标签没跟上」的情况。
  */
-enum class AppSortMode(@StringRes val labelRes: Int) {
+enum class AppSortMode(
+    /** 排序片标签字符串资源 */
+    @StringRes val labelRes: Int,
+) {
+    /** 按应用名称排序 */
     Name(R.string.appinfo_app_name),
+    /** 按包名排序 */
     Package(R.string.appinfo_package_name),
+    /** 按应用大小排序 */
     Size(R.string.appinfo_app_size),
+    /** 按安装时间排序 */
     InstallTime(R.string.appinfo_install_time),
+    /** 按最后更新时间排序 */
     LastInstallTime(R.string.appinfo_last_updated_time),
+    /** 按 targetSdk 版本排序 */
     Target(R.string.appinfo_target_sdk),
 }
 
@@ -67,10 +77,13 @@ enum class AppSortMode(@StringRes val labelRes: Int) {
 @Stable
 internal class AppListState {
 
+    /** 搜索框原文，逐行匹配前经 normalizeSearchQuery 归一 */
     var query by mutableStateOf("")
 
+    /** 当前排序维度 */
     var sortMode by mutableStateOf(AppSortMode.Name)
 
+    /** 是否反向排序（降序）：首次点某排序片为升序，再点当前片切换；切换排序方式会回到升序 */
     var reverse by mutableStateOf(false)
 
     /** 排序筛选面板是否展开：入口是搜索条行尾的漏斗按钮 */
@@ -115,17 +128,17 @@ internal fun SortFilterHead(
             filterActive = panelOpen,
             onFilterClick = onPanelToggle,
         )
-        AnimatedVisibility(visible = panelOpen) {
-            AppSortFilterPanel(
-                modifier = Modifier.padding(top = AppListHeadSpec.FieldToPanelGap),
-                reverse = reverse,
-                sortMode = sortIndex,
-                sortLabels = sortLabels,
-                onReverseChange = onReverseChange,
-                onSortChange = onSortIndexChange,
-                filterContent = filterContent,
-            )
-        }
+        AppSortFilterPanel(
+            visible = panelOpen,
+            modifier = Modifier.padding(top = AppListHeadSpec.FieldToPanelGap),
+            reverse = reverse,
+            sortMode = sortIndex,
+            sortLabels = sortLabels,
+            onReverseChange = onReverseChange,
+            onSortChange = onSortIndexChange,
+            enabled = enabled,
+            filterContent = filterContent,
+        )
     }
 }
 
@@ -133,6 +146,10 @@ internal fun SortFilterHead(
  * 应用列表的列表头：[SortFilterHead] 绑到 [AppListState] 上，排序片由 [AppSortMode] 的枚举顺序与标签生成。
  *
  * 页面不接任何排序 / 开关回调，改写 [state] 里的字段就是全部交互。
+ *
+ * @param atPageTop 搜索头是否作为整页正文的第一项：为 true 且处于 COUI 线时，
+ *   在搜索头上方预留 [AppListHeadSpec.PageTopGap]，让搜索条避开固定顶栏向正文延伸的模糊带；
+ *   排在开关卡片等已自带顶部留白的内容之后时保持 false，避免重复留白。
  */
 @Composable
 internal fun AppListHead(
@@ -141,7 +158,15 @@ internal fun AppListHead(
     enabled: Boolean = true,
     placeholder: String? = null,
     filterContent: (@Composable () -> Unit)? = null,
+    atPageTop: Boolean = false,
 ) {
+    // 页面正文从顶栏布局底边开始排，COUI 固定顶栏的背景还会向下延伸一段；
+    // 首项是分组卡片时那段留白由卡片自己给，搜索头没有，这里补上，Material 线不补。
+    val headModifier = if (atPageTop && LocalUiMode.current == UiMode.Coui) {
+        modifier.padding(top = AppListHeadSpec.PageTopGap)
+    } else {
+        modifier
+    }
     SortFilterHead(
         query = state.query,
         onQueryChange = { state.query = it },
@@ -152,7 +177,7 @@ internal fun AppListHead(
         onReverseChange = { state.reverse = !state.reverse },
         panelOpen = state.panelOpen,
         onPanelToggle = { state.panelOpen = !state.panelOpen },
-        modifier = modifier,
+        modifier = headModifier,
         enabled = enabled,
         placeholder = placeholder,
         filterContent = filterContent,
@@ -188,9 +213,13 @@ internal fun AppFilterChips(
 
 /** 一片筛选片：标签 + 选中态 + 是否可点 + 点击回调 */
 internal class AppFilterChip(
+    /** 片上文字 */
     val label: String,
+    /** 是否处于选中态 */
     val selected: Boolean,
+    /** 点击回调 */
     val onClick: () -> Unit,
+    /** 是否可点击 */
     val enabled: Boolean = true,
 )
 
@@ -214,7 +243,7 @@ internal fun AppListRows(
         verticalArrangement = Arrangement.spacedBy(currentUiStyle().listRowSpacing),
     ) {
         itemsIndexed(infos, key = { _, info -> info.packageName }) { index, info ->
-            AppItem(index = index, count = infos.size) { row(index, info) }
+            AppItem(index, infos.size, leadingIconSize = AppRowIconSize) { row(index, info) }
         }
     }
 }
@@ -297,7 +326,7 @@ internal fun AppToggleRow(
 }
 
 /**
- * 排序方式、方向或筛选条件变化后把列表拉回顶部。
+ * 排序方式、方向、筛选条件或数据刷新变化后把列表拉回顶部。
  *
  * 列表项都带 key，Compose 在数据重排后按 key 把「第一个可见项」钉在原处：反转后屏幕上
  * 第一行还是原来那个应用，只有它下面的数据换了顺序，看起来像没生效、也和数据对不上。
@@ -313,11 +342,98 @@ internal fun ScrollAppListToTopOnChange(state: LazyListState, vararg keys: Any?)
 }
 
 /**
+ * 应用列表的排序快照：决定「已启用应用整体在前」分段使用哪一份启用集合。
+ *
+ * 页面在数据加载 / 下拉刷新（刷新版本递增）或用户切换排序方式、方向时，才把实时启用集合
+ * 采纳为新的排序快照；切换单个应用的启用状态只改实时集合，不改变快照，
+ * 列表顺序因此保持不变，行不会因为开关状态变化跳到顶部。
+ *
+ * 纯 Kotlin 状态，由 [rememberVisibleAppInfos] 放在 remember 里持有一份。
+ */
+internal class AppListOrderSnapshot {
+
+    /** 当前排序分段使用的已启用包名集合；只在 [snapshot] 判定需要重建时改写 */
+    var enabledPackages: Set<String> = emptySet()
+        private set
+
+    /** 上一次建立快照时的数据刷新版本；null 表示尚未建立 */
+    private var refreshVersion: Int? = null
+
+    /** 上一次建立快照时的排序方式 */
+    private var sortMode: AppSortMode? = null
+
+    /** 上一次建立快照时的排序方向 */
+    private var reverse: Boolean = false
+
+    /**
+     * 取当前排序快照。
+     *
+     * @param refreshVersion 数据刷新版本：加载 / 下拉刷新完成后递增
+     * @param sortMode 当前排序方式，变化时按实时启用集合重建快照
+     * @param reverse 当前排序方向，变化时按实时启用集合重建快照
+     * @param liveEnabledPackages 页面实时持有的已启用包名集合，只在这里被采纳进快照
+     * @return 本次排序应使用的已启用包名集合
+     */
+    fun snapshot(
+        refreshVersion: Int,
+        sortMode: AppSortMode,
+        reverse: Boolean,
+        liveEnabledPackages: Collection<String>,
+    ): Set<String> {
+        if (this.refreshVersion != refreshVersion ||
+            this.sortMode != sortMode ||
+            this.reverse != reverse
+        ) {
+            this.refreshVersion = refreshVersion
+            this.sortMode = sortMode
+            this.reverse = reverse
+            enabledPackages = liveEnabledPackages.toSet()
+        }
+        return enabledPackages
+    }
+}
+
+/**
+ * 派生应用列表当前可见内容：搜索词与排序方式即时生效，「已启用应用在前」按排序快照分段。
+ *
+ * 调用方只在加载 / 下拉刷新完成后递增 [refreshVersion]；切换单个应用的启用态时保持它不变，
+ * 快照沿用旧值，列表不会重排。用户切换排序方式或方向时，快照按当时的实时启用集合重建。
+ *
+ * @param appInfos 页面筛选后的应用基线
+ * @param liveEnabledPackages 页面实时持有的已启用包名集合
+ * @param listState 列表头状态（搜索词 / 排序方式 / 方向）
+ * @param refreshVersion 数据刷新版本：加载 / 下拉刷新完成后递增
+ */
+@Composable
+internal fun rememberVisibleAppInfos(
+    appInfos: Collection<AppInfo>,
+    liveEnabledPackages: Collection<String>,
+    listState: AppListState,
+    refreshVersion: Int,
+): ArrayList<AppInfo> {
+    val orderSnapshot = remember { AppListOrderSnapshot() }
+    val orderEnabled = orderSnapshot.snapshot(
+        refreshVersion,
+        listState.sortMode,
+        listState.reverse,
+        liveEnabledPackages,
+    )
+    return remember(appInfos, orderEnabled, listState.query, listState.sortMode, listState.reverse) {
+        searchAppInfos(
+            sortedAppInfos(appInfos, orderEnabled, listState.sortMode, listState.reverse),
+            listState.query,
+        )
+    }
+}
+
+/**
  * 按排序方式与方向重排应用列表：已启用的应用整体在前，两段各自排序。
  *
  * 排序方式与方向只改顺序、不改数据来源，切换时重排内存里的这份列表即可：不重新枚举已装应用，
  * 页面因此不会闪一次加载罩，搜索词与筛选条件也留在原处。
- * 启用状态传包名集合，因为各页持有它的结构不同（字符串集合、包名到配置的映射、Intent 条目列表）。
+ * 启用状态传包名集合，因为各页持有它的结构不同（字符串集合、包名到配置的映射、Intent 条目列表）；
+ * 页面应传刷新时的排序快照（[AppListOrderSnapshot] / [rememberVisibleAppInfos]），不要直接传
+ * 实时启用集合，否则开关状态一变列表就会重排、行跳到顶部。
  */
 internal fun sortedAppInfos(
     appInfos: Collection<AppInfo>,

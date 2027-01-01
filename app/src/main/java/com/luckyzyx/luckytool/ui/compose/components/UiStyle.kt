@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiNavigationFeedback
+import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar as CouiNavigationBar
 import com.itos.coui.shape.CouiCapsuleShape
@@ -85,8 +88,6 @@ import com.itos.coui.theme.CouiTheme
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
 import com.itos.coui.topappbar.CouiTopAppBarScrollBehavior
 import com.luckyzyx.luckytool.ui.compose.MainTab
-import com.luckyzyx.luckytool.ui.compose.icon
-import com.luckyzyx.luckytool.ui.compose.iconPair
 import com.luckyzyx.luckytool.ui.compose.isRenderEffectSupported
 import com.luckyzyx.luckytool.ui.compose.components.coui.CouiBadge
 import com.luckyzyx.luckytool.ui.compose.components.coui.CouiBadgedBox
@@ -105,6 +106,7 @@ import com.luckyzyx.luckytool.ui.shell.LocalEnableBlur
 import com.luckyzyx.luckytool.ui.shell.LocalEnableFloatingBottomBar
 import com.luckyzyx.luckytool.ui.shell.LocalEnableNavigationBadge
 import com.luckyzyx.luckytool.ui.shell.LocalFloatingBottomBarStyle
+import com.luckyzyx.luckytool.ui.shell.LocalShowBottomBarLabels
 import com.luckyzyx.luckytool.ui.shell.ShellBadgeState
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -251,11 +253,16 @@ internal interface UiStyle {
         modifier: Modifier = Modifier,
     )
 
-    /** 顶栏「更多」溢出菜单：动作键 + 弹出列表，条目顺序即展示顺序 */
+    /**
+     * 顶栏弹出菜单：动作键 + 弹出列表，条目顺序即展示顺序。
+     *
+     * [painter] 是调用点按本外观线选好的动作键图标；触摸区、按压反馈与弹层观感由实现对象决定。
+     */
     @Composable
     fun TopBarOverflow(
         items: List<TopBarOverflowItem>,
         contentDescription: String?,
+        painter: Painter,
         modifier: Modifier = Modifier,
     )
 }
@@ -283,6 +290,10 @@ internal class PageHeader internal constructor(
 /** Material 线：Material 3 的 Scaffold 与可折叠大标题。 */
 private object MaterialUiStyle : UiStyle {
 
+    /**
+     * Material 线页面骨架：M3 大标题 Scaffold 按折叠状态挂正文嵌套滚动；
+     * 底栏占位时正文不再吃底部安全区，避免与底栏重复留白。
+     */
     @Composable
     override fun PageScaffold(
         title: String,
@@ -316,6 +327,7 @@ private object MaterialUiStyle : UiStyle {
             },
             floatingActionButton = floatingActionButton,
             bottomBar = bottomBar,
+            // 底栏槽位已消费底部安全区，正文只保留顶部与横向 inset，避免重复留白
             contentWindowInsets = if (LocalBottomBarPresent.current) {
                 ChromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             } else {
@@ -334,6 +346,7 @@ private object MaterialUiStyle : UiStyle {
         }
     }
 
+    /** Material 线根壳：只铺页面底色，系统栏 inset 全部由页面自行消费。 */
     @Composable
     override fun RootScaffold(content: @Composable (PaddingValues) -> Unit) {
         // 页面各自处理 insets，根壳不再叠加一层
@@ -344,15 +357,20 @@ private object MaterialUiStyle : UiStyle {
         )
     }
 
+    /** Material 线页面底色：取 M3 的 surfaceContainer，与卡片容器色形成层级。 */
     @Composable
     override fun background(): Color = MaterialTheme.colorScheme.surfaceContainer
 
-    // material 的分组之间由组内首条承载 GroupGap，列表不需要额外的分组上沿留白
+    /** 分组间额外留白为 0：material 的分组层级由组内首条承载的 GroupGap 表达，列表不需要再加分组上沿。 */
     override val groupSpacing: Dp = 0.dp
 
-    // 组内行之间只留 2dp 间距（不画分隔线），分组整体仍是一张卡
+    /** 组内行间距 2dp：material 线不画分隔线，靠间距把同一张卡里的行分开。 */
     override val listRowSpacing: Dp = 2.dp
 
+    /**
+     * Material 线标签外壳：底栏可为标准 NavigationBar 或悬浮胶囊；开启模糊且设备支持渲染效果时
+     * 为正文套采样层，并把底栏画在采样层之外。悬浮底栏不占 Scaffold 底栏槽位，改以 shellInset 报告占高。
+     */
     @Composable
     override fun TabsShell(
         selectedIndex: Int,
@@ -398,7 +416,7 @@ private object MaterialUiStyle : UiStyle {
                                 onClick = { onSelect(tab.ordinal) },
                                 icon = {
                                     val icon: @Composable () -> Unit = {
-                                        Icon(tab.icon(), contentDescription = null, modifier = Modifier.size(24.dp))
+                                        Icon(tab.icon(selected), contentDescription = null, modifier = Modifier.size(24.dp))
                                     }
                                     if (showUpdateBadge && tab == MainTab.Home) {
                                         BadgedBox(
@@ -454,7 +472,7 @@ private object MaterialUiStyle : UiStyle {
                     if (floatingStyle == FloatingBottomBarStyle.LiquidGlass && isRuntimeShaderSupported()) {
                         LiquidGlassBottomBar(
                             items = MainTab.entries.map { tab ->
-                                LiquidGlassItem(label = stringResource(tab.labelRes), icon = tab.icon())
+                                LiquidGlassItem(label = stringResource(tab.labelRes), icon = tab.icon(selectedIndex == tab.ordinal))
                             },
                             selectedIndex = selectedIndex,
                             onSelected = onSelect,
@@ -484,6 +502,7 @@ private object MaterialUiStyle : UiStyle {
         }
     }
 
+    /** Material 线刷新容器：M3 PullToRefreshBox，[enabled] 由调用方按顶栏折叠比例控制。 */
     @Composable
     override fun RefreshBox(
         isRefreshing: Boolean,
@@ -501,9 +520,11 @@ private object MaterialUiStyle : UiStyle {
         )
     }
 
+    /** Material 线不额外提供跟手回弹：返回 null，走平台默认拉伸效果。 */
     @Composable
     override fun overscrollEffect(): OverscrollEffect? = null
 
+    /** Material 线权限阻塞页外壳：M3 Scaffold 铺底色并按传入 insets 留白，[content] 自带滚动。 */
     @Composable
     override fun GateShell(insets: WindowInsets, content: @Composable () -> Unit) {
         Scaffold(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentWindowInsets = insets) { padding ->
@@ -511,6 +532,7 @@ private object MaterialUiStyle : UiStyle {
         }
     }
 
+    /** Material 线顶栏动作键：转交 M3 IconButton，触摸区与图标配色沿用组件默认值。 */
     @Composable
     override fun TopBarIconAction(
         onClick: () -> Unit,
@@ -521,19 +543,22 @@ private object MaterialUiStyle : UiStyle {
         MaterialTopBarActionButton(onClick, contentDescription, painter, modifier)
     }
 
+    /** Material 线顶栏溢出菜单：转交 M3 Expressive 下拉菜单，分组线由条目自身控制。 */
     @Composable
     override fun TopBarOverflow(
         items: List<TopBarOverflowItem>,
         contentDescription: String?,
+        painter: Painter,
         modifier: Modifier,
     ) {
-        MaterialTopBarOverflowMenu(items, contentDescription, modifier)
+        MaterialTopBarOverflowMenu(items, contentDescription, painter, modifier)
     }
 }
 
 /** COUI 线：COUI 的 Scaffold 与可折叠大标题，底栏自带采样背景源。 */
 private object CouiUiStyle : UiStyle {
 
+    /** COUI 线页面骨架：把常驻的 [PageHeader] 接入 COUI 可折叠大标题并回写折叠比例，其余布局交给 CouiPageScaffold。 */
     @Composable
     override fun PageScaffold(
         title: String,
@@ -563,6 +588,7 @@ private object CouiUiStyle : UiStyle {
         )
     }
 
+    /** COUI 线根壳：只铺页面底色并以零内边距提供内容，不再套 Scaffold（标签外壳已录制整屏背景采样源）。 */
     @Composable
     override fun RootScaffold(content: @Composable (PaddingValues) -> Unit) {
         // 根壳不再套 COUI 的 Scaffold：标签外壳的 Scaffold 已经为底栏录制了一整屏背景源，
@@ -572,13 +598,20 @@ private object CouiUiStyle : UiStyle {
         }
     }
 
+    /** COUI 线页面底色：取 COUI 页面主题的 background。 */
     @Composable
     override fun background(): Color = CouiPageDefaults.themeColors(CouiTheme.isDark).background
 
+    /** 分组间间距取 COUI 页面默认值，让分段卡片之间留出一档层次。 */
     override val groupSpacing: Dp = CouiPageDefaults.groupSpacing
 
+    /** COUI 的每行自带卡片与行间分隔线，行间不再额外留白，避免把卡片切断。 */
     override val listRowSpacing: Dp = 0.dp
 
+    /**
+     * COUI 线标签外壳：底栏放进 COUI Scaffold 的底栏槽位以共享整屏背景采样；
+     * 有浮动渲染器时底栏盖在正文上，正文底部内边距置 0 并用 shellInset 报告底栏高度，否则走平铺底栏。
+     */
     @Composable
     override fun TabsShell(
         selectedIndex: Int,
@@ -622,6 +655,7 @@ private object CouiUiStyle : UiStyle {
         }
     }
 
+    /** 固定顶栏由页面直接启用刷新，折叠顶栏按展开状态启用。 */
     @Composable
     override fun RefreshBox(
         isRefreshing: Boolean,
@@ -630,18 +664,20 @@ private object CouiUiStyle : UiStyle {
         modifier: Modifier,
         content: @Composable BoxScope.() -> Unit,
     ) {
-        // COUI 线的下拉手势由容器内部的嵌套滚动接管，本身就会在顶栏未展开时让位
         CouiPullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
+            enabled = enabled,
             modifier = modifier,
             content = content,
         )
     }
 
+    /** COUI 线挂库的跟手回弹效果。 */
     @Composable
     override fun overscrollEffect(): OverscrollEffect? = rememberCouiOverscrollEffect()
 
+    /** COUI 线权限阻塞页外壳：铺页面底色并把传入的 insets 留成内边距，[content] 自带滚动。 */
     @Composable
     override fun GateShell(insets: WindowInsets, content: @Composable () -> Unit) {
         // 权限页自带滚动，这里只铺页面底色并把系统栏 / 挖孔安全区让出来（留白用内边距表达）
@@ -655,6 +691,7 @@ private object CouiUiStyle : UiStyle {
         }
     }
 
+    /** COUI 线顶栏动作键：转交 COUI 顶栏按钮，按压反馈与语义由它统一处理。 */
     @Composable
     override fun TopBarIconAction(
         onClick: () -> Unit,
@@ -665,13 +702,15 @@ private object CouiUiStyle : UiStyle {
         CouiTopBarActionButton(onClick, contentDescription, painter, modifier)
     }
 
+    /** COUI 线顶栏溢出菜单：转交 COUI 菜单弹层，锚点、分组线与条目按压效果由库负责。 */
     @Composable
     override fun TopBarOverflow(
         items: List<TopBarOverflowItem>,
         contentDescription: String?,
+        painter: Painter,
         modifier: Modifier,
     ) {
-        CouiTopBarOverflowMenu(items, contentDescription, modifier)
+        CouiTopBarOverflowMenu(items, contentDescription, painter, modifier)
     }
 }
 
@@ -789,9 +828,6 @@ internal fun RootScaffold(content: @Composable (PaddingValues) -> Unit) {
 /** kit 在菜单两侧预留的附件位：每侧 56dp 圆 + 12dp 间距，不挂附件也照样占位。 */
 private val CouiBarAttachmentSpace = 136.dp
 
-/** 底栏单个页签的目标宽度：kit 的设计基准 70dp 铺满时过于扁平，取更紧凑的一档。 */
-private val CouiBarItemWidth = 52.dp
-
 /**
  * COUI 底栏：能构造出背景渲染器时用悬浮胶囊，否则退回同一套配色的平铺底栏。
  *
@@ -807,26 +843,25 @@ private fun CouiTabsBar(
     val tabs = MainTab.entries
     val showUpdateBadge = LocalEnableNavigationBadge.current && ShellBadgeState.updateAvailable
     if (renderer != null && LocalCouiTabsBarSlot.current) {
-        // kit 的菜单宽 = 可用宽 - 136dp（两端附件位），5 个页签只剩每项约 37dp。
-        // 这里按页签目标宽度反推菜单宽，再把这 136dp 加回去：kit 扣完正好落在目标宽度上，
-        // 胶囊宽度因此不随屏宽浮动，页签也拿到设计宽度；溢出的部分落在屏幕外，不参与绘制。
+        // 底栏没有左右附件，只补回库预留的附件宽度。屏幕边距和大屏最大宽度由 NavigationBar 处理。
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            // 窄屏兜底：菜单不超过整条可用宽（屏宽减去 kit 左右各 16dp 的内边距）。
-            val menuWidth = (24.dp + CouiBarItemWidth * tabs.size + 8.dp * (tabs.size - 1))
-                .coerceAtMost(maxWidth - 32.dp)
             CouiNavigationBar(
-                modifier = Modifier.requiredWidth(menuWidth + CouiBarAttachmentSpace + 32.dp),
+                modifier = Modifier.requiredWidth(maxWidth + CouiBarAttachmentSpace),
                 renderer = renderer,
                 // 两态在图形上就分开（未选中描边、选中实心），文字透明度只是附加区分。
                 items = tabs.map { tab ->
-                    val icons = tab.iconPair()
-                    CouiNavigationItem(stringResource(tab.labelRes), icons.unselected, icons.selected)
+                    CouiNavigationItem(
+                        title = stringResource(tab.labelRes),
+                        icon = tab.icon(selected = false),
+                        selectedIcon = tab.icon(selected = true),
+                    )
                 },
                 selectedIndex = selectedIndex,
                 dark = CouiTheme.isDark,
+                showLabels = LocalShowBottomBarLabels.current,
                 onSelection = onSelect,
             )
         }
@@ -849,6 +884,7 @@ private fun CouiFlatTabsBar(
     onSelect: (Int) -> Unit,
     showUpdateBadge: Boolean,
 ) {
+    val showLabels = LocalShowBottomBarLabels.current
     val dark = CouiTheme.isDark
     val colors = CouiTheme.colorScheme
     Row(
@@ -867,6 +903,7 @@ private fun CouiFlatTabsBar(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .clip(CouiCapsuleShape)
                     .couiNavigationFeedback(dark, interactionSource)
                     .selectable(
@@ -878,13 +915,13 @@ private fun CouiFlatTabsBar(
                     )
                     .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 val tabIcon: @Composable () -> Unit = {
-                    val icons = tab.iconPair()
-                    Icon(
-                        imageVector = if (selected) icons.selected else icons.unselected,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
+                    CouiIcon(
+                        imageVector = tab.icon(selected),
+                        contentDescription = if (showLabels) null else stringResource(tab.labelRes),
+                        modifier = Modifier.size(if (showLabels) 24.dp else 26.dp),
                         tint = tint,
                     )
                 }
@@ -894,15 +931,17 @@ private fun CouiFlatTabsBar(
                 } else {
                     tabIcon()
                 }
-                Spacer(Modifier.height(2.dp))
-                CouiText(
-                    text = stringResource(tab.labelRes),
-                    kind = CouiTextKind.GroupFooter,
-                    color = tint,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (showLabels) {
+                    Spacer(Modifier.height(2.dp))
+                    CouiText(
+                        text = stringResource(tab.labelRes),
+                        kind = CouiTextKind.GroupFooter,
+                        color = tint,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

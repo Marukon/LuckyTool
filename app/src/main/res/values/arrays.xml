@@ -4,6 +4,7 @@
         <item>com.android.systemui</item>
         <item>com.oplus.battery</item>
         <item>com.android.settings</item>
+        <item>com.android.providers.settings</item>
         <item>com.android.packageinstaller</item>
         <item>com.android.launcher</item>
         <item>com.oppo.launcher</item>
@@ -18,6 +19,7 @@
         <item>com.oplus.aod</item>
         <item>com.oplus.uiengine</item>
         <item>com.heytap.themestore</item>
+        <item>com.oplus.themestore</item>
         <item>com.oplus.games</item>
         <item>com.oplus.cosa</item>
         <item>com.heytap.cloud</item>
@@ -31,6 +33,7 @@
         <item>com.android.externalstorage</item>
         <item>com.heytap.browser</item>
         <item>com.oplus.gesture</item>
+        <item>com.oplus.riderMode</item>
         <item>com.android.permissioncontroller</item>
         <item>com.coloros.directui</item>
         <item>com.heytap.quicksearchbox</item>
@@ -45,6 +48,7 @@
         <item>com.oplus.audio.effectcenter</item>
         <item>com.oplus.appplatform</item>
         <item>com.oplus.eyeprotect</item>
+        <item>com.oplus.subsys</item>
         <item>com.oplus.mediacontroller</item>
         <item>com.oplus.exsystemservice</item>
         <item>com.oplus.keyguard.clock.base</item>
@@ -56,6 +60,7 @@
         <item>com.heytap.health</item>
         <item>com.android.nfc</item>
         <item>com.coloros.oshare</item>
+        <item>com.oplus.linker</item>
         <item>com.android.bluetooth</item>
         <item>com.android.contacts</item>
         <item>com.oplus.securitypermission</item>
@@ -64,6 +69,8 @@
         <item>com.heytap.mydevices</item>
         <item>com.heytap.accessory</item>
         <item>com.heytap.mcs</item>
+        <item>com.oplus.metis</item>
+        <item>com.oplus.pscanvas</item>
 
         <item>com.oplus.claw</item>
         <item>ru.kslabs.ksweb</item>

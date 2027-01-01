@@ -33,6 +33,7 @@ Entries for versions before `1.3.5_beta` are currently only available in the
 - Custom status bar network speed refresh interval (0.1-5 s)
 - Force enable the Xiaobu keyboard liquid glass blur (strength adjustable)
 - App permission page (notifications / all files access / app list / install apps)
+- Contributors page (contributor data comes from the GitHub repository, avatars load automatically)
 - MEMC configuration Activity list supports searching and shows activity names
 - Launcher layout backup and restore
 - Feature switch for the launcher layout backup and restore page (off by default; restart the launcher scope after enabling)
@@ -53,6 +54,13 @@ Entries for versions before `1.3.5_beta` are currently only available in the
 - Center the date and clock at the top of the separated notification center C17
 - COUI contour glow switch in the theme settings (on by default)
 - Keep seen notifications on the lock screen C16+ (@oenderg)
+- Remove the security warning dialog (oplus_secure_guard interception prompt) C17
+- Disable the VPN weak network monitor dialog C17
+- Notification row icons follow the desktop icon pack C17
+- Configurable download sources: a built-in list overridden by a remote list, with a per-source speed test
+- Built-in network proxy (follow system / direct / manual, HTTP and SOCKS5 authentication)
+- New "Update" section in Settings: check for updates on demand
+- Hide floating windows in recent tasks C14+
 
 #### Optimized
 
@@ -61,14 +69,21 @@ Entries for versions before `1.3.5_beta` are currently only available in the
 - Redesigned the single-choice, multi-choice and action-list dialogs
 - Redesigned the app picker dialog
 - Redesigned the remote ADB debug dialog
+- The restart menu is now a COUI popup menu, with its entries split into system / dex / hot-reload sections separated by dividers
 - Clarified the descriptions of the "app clone limit" options
 - Function page data is preloaded in the background at app start
 - Colored badges for the "XX-related" category rows on the function page (COUI UI style only)
 - Settings backup/restore records where each storage lives
 - Settings backup/restore pickers default to Download/LuckyTool
 - Reworked keep-alive for docked floating windows, restored on ColorOS 15+ (ColorOS 14 uses the SystemUI path)
-- The reverse toggle in the sort panel now sits in the title row, so long translations no longer push it off screen
+- Removed the reverse switch from the sort panel title row and folded direction into the sort chips: the first tap sorts ascending, tapping the same chip again switches to descending, and choosing another mode starts ascending again
 - Donation list sorting and searching reuse the decoded data instead of re-reading the file
+- Split the dark mode choice into light / dark / follow-system plus a separate pure-black (AMOLED) switch, so following the system can use pure black too
+- Update check now parses the release with a cache: only uploaded APK assets, verified by SHA-256, falling back to the cached release silently on failure
+- Update dialogs follow the COUI style, download sources are chosen from a popup menu, and the download progress is drawn on the "Update now" button
+- Raised the inline search field in the app list pages and picker from 48dp to 56dp so pages and dialogs read consistently
+- The dark mode list slider now shows COUI tick marks at every step with snapping
+- Tapping anywhere on the home device info card now expands or collapses the extra device details
 
 #### Fixed
 
@@ -105,6 +120,12 @@ Entries for versions before `1.3.5_beta` are currently only available in the
 - Fixed "How many apps can be cloned" reading the preference key of "The number of clones a single application can have"
 - Fixed the game assistant background hang-up not working V10.44.6
 - Fixed the status bar clock custom format field refusing line breaks and showing a single line only
+- Fixed developer tile long-press: Wireless debugging opens its page, and the other developer tiles open Developer options scrolled to the matching entry
+- Fixed the input dialog crashing when tapping the clear button in COUI style (the library requires a non-empty accessibility description)
+- Fixed the special app lists reordering and jumping items to the top when toggling a switch (now re-segments only on load, pull-to-refresh, or sort changes)
+- Improved the expanded slider in the dark mode list with a proper layout and expand/collapse animation, and kept the list visible during pull-to-refresh
+- Fixed the dark mode slider stopping after one step under a custom font (the value label now has a fixed width and no longer squeezes the slider)
+- Fixed the top switches on the app intent and dark mode pages not updating until the page was reopened
 
 #### Adapted
 
@@ -148,3 +169,4 @@ Entries for versions before `1.3.5_beta` are currently only available in the
 - Removed the super volume mode and its call variant
 - Removed "Disable FLAG_SECURE" and the never-shown "Remove screenshot privacy limit" item
 - Removed the app recommendation filters on the app market detail and search pages
+- Removed the "Participate in module translations" entry from settings
